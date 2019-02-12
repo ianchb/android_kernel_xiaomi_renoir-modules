@@ -2,5 +2,5 @@
 ccflags-y += -I$(src)/include -I$(RENOIR_VENDOR_INCLUDE)
 ccflags-y += -DCONFIG_QCOM_RPMH_MODULE=1 -DCONFIG_QCOM_COMMAND_DB_MODULE=1
 ccflags-y += -DCONFIG_REGULATOR_PROXY_CONSUMER_MODULE=1
-obj-m += rpmh-regulator.o regulator-renoir-proxy.o
+obj-m += rpmh-regulator.o regulator-renoir-proxy.o refgen.o
 regulator-renoir-proxy-y := proxy-consumer.o
