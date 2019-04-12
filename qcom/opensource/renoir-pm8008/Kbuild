@@ -1,0 +1,2 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += qcom-i2c-pmic.o qcom_pm8008-regulator.o
