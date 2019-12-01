@@ -10,6 +10,7 @@
 #include <sound/core.h>
 #include <sound/soc.h>
 #include <sound/pcm.h>
+#include "msm-pcm-hostless.h"
 
 #define DRV_NAME "msm-pcm-hostless"
 
@@ -27,6 +28,8 @@ static int msm_pcm_hostless_prepare(struct snd_soc_component *component,
 
 static struct snd_soc_component_driver msm_soc_hostless_component = {
 	.name		= DRV_NAME,
+	.open		= renoir_hostless_open,
+	.pcm_construct	= renoir_hostless_construct,
 	.prepare	= msm_pcm_hostless_prepare,
 };
 
@@ -49,6 +52,7 @@ static const struct of_device_id msm_pcm_hostless_dt_match[] = {
 	{.compatible = "qcom,msm-pcm-hostless"},
 	{}
 };
+MODULE_DEVICE_TABLE(of, msm_pcm_hostless_dt_match);
 
 static struct platform_driver msm_pcm_hostless_driver = {
 	.driver = {
@@ -61,15 +65,7 @@ static struct platform_driver msm_pcm_hostless_driver = {
 	.remove = msm_pcm_hostless_remove,
 };
 
-int __init msm_pcm_hostless_init(void)
-{
-	return platform_driver_register(&msm_pcm_hostless_driver);
-}
-
-void msm_pcm_hostless_exit(void)
-{
-	platform_driver_unregister(&msm_pcm_hostless_driver);
-}
+module_platform_driver(msm_pcm_hostless_driver);
 
 MODULE_DESCRIPTION("Hostless platform driver");
 MODULE_LICENSE("GPL v2");

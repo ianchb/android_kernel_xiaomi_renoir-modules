@@ -18,7 +18,6 @@ static int __init audio_platform_init(void)
 	msm_lsm_client_init();
 	msm_pcm_afe_init();
 	msm_pcm_dtmf_init();
-	msm_pcm_hostless_init();
 	msm_voice_host_init();
 	msm_pcm_loopback_init();
 	msm_pcm_noirq_init();
@@ -41,7 +40,6 @@ static void audio_platform_exit(void)
 	msm_pcm_noirq_exit();
 	msm_pcm_loopback_exit();
 	msm_voice_host_exit();
-	msm_pcm_hostless_exit();
 	msm_pcm_dtmf_exit();
 	msm_pcm_afe_exit();
 	msm_lsm_client_exit();

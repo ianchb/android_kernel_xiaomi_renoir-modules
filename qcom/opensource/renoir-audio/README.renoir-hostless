@@ -1,0 +1,28 @@
+Native hostless capability and buffer adaptation
+===============================================
+
+Source: sm8350 39d98d9ed158770d5c12ebe42aea406093db127a, by Demon000,
+"sound: soc: pcm: support host-less 24bit formats". The full capability
+values are taken from pinned endpoint 2c0d4b8372fd7d9648f2ff140130387efe200b0f.
+
+The fixed 5.15 core has no vendor no_host_mode extension. Supply the legacy
+16/24/packed24/32-bit capability table from a vendor-owned component helper.
+Both msm-pcm-hostless and ASM loopback inherit this table in 5.4; both now
+use the helper. Voice and LSM install their own tables, after the old core
+assignment, and keep those restrictions. All26 old no-host links are traced.
+Native ASoC still intersects the component formats with the endpoint DAIs.
+
+Use native managed continuous CPU buffers for bookkeeping/mmap. These are
+not DSP payloads. Allocate the requested PCM buffer through the standard
+ALSA lifecycle instead of reproducing the old PAGE_SIZE-only allocation.
+
+hostless_dlkm is an independent native platform module with its real OF
+alias and no vendor imports or exports. ASM loopback uses native component
+callbacks and compiles as a complete translation unit. Its platform module,
+the machine/codec graph and broader old no_host_mode semantics (including
+per-link fixups) are still separate integration gates, not runtime claims.
+
+Validation: complete hostless W=1/LTO/modpost/BTF, loopback W=1 object, pinned
+capability comparison, all26 link consumers, production-callback failure/
+QoS/registration tests, both actual compiled DTs and the combined95-module
+certified-KMI/CRC/provider audit. No core source, Image or config changes.
