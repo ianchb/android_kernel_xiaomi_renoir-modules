@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+obj-m += llcc-renoir.o
+llcc-renoir-y := llcc-slice.o llcc-shima.o
