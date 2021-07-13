@@ -21,6 +21,7 @@
 
 #include "qcom_scm.h"
 
+
 static bool download_mode = IS_ENABLED(CONFIG_QCOM_SCM_DOWNLOAD_MODE_DEFAULT);
 module_param(download_mode, bool, 0);
 
@@ -1563,3 +1564,6 @@ int shima_scm_create_bridge(u64 ns, u64 secure, u64 size_flags, u64 vmids, u64 *
                 *handle = res.result[1];
         return ret ?: res.result[0];
 }
+
+/* GPU calls share this provider's negotiated SCM convention and locks. */
+#include "qcom_scm-gpu.inc"
