@@ -742,6 +742,9 @@ int dsi_display_soft_reset(void *display);
  * @display: Pointer to private display structure
  * Returns: Zero on success
  */
+void dsi_display_notify_power_mode(struct dsi_display *display,
+		int power_mode, unsigned long event);
+
 int dsi_display_set_power(struct drm_connector *connector,
 		int power_mode, void *display);
 

@@ -51,6 +51,7 @@ LINUX_INC +=	-Iinclude/linux \
 		-Iinclude/linux/drm
 
 LINUX_INC +=	-I$(DISPLAY_ROOT) \
+	-I$(DISPLAY_ROOT)/../include \
 	-I$(DISPLAY_ROOT)/include \
 	-I$(KERNEL_ROOT)/drivers/clk/qcom \
 	-I$(KERNEL_SRC)/drivers/clk/qcom \

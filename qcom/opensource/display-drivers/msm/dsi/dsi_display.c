@@ -1406,13 +1406,21 @@ static void _dsi_display_setup_misr(struct dsi_display *display)
 	}
 }
 
+void dsi_display_notify_power_mode(struct dsi_display *display,
+		int power_mode, unsigned long event)
+{
+	struct mi_disp_notifier data = {
+		.disp_id = mi_get_disp_id(display->display_type),
+		.data = &power_mode,
+	};
+
+	mi_disp_notifier_call_chain(event, &data);
+}
+
 int dsi_display_set_power(struct drm_connector *connector,
 		int power_mode, void *disp)
 {
 	struct dsi_display *display = disp;
-	struct mi_disp_notifier *notify_data = NULL;
-	unsigned long notify_event = 0;
-	int mi_power_mode;
 	int rc = 0;
 
 	if (!display || !display->panel) {
@@ -1427,38 +1435,42 @@ int dsi_display_set_power(struct drm_connector *connector,
 
 	switch (power_mode) {
 	case SDE_MODE_DPMS_LP1:
+		dsi_display_notify_power_mode(display, MI_DISP_DPMS_LP1,
+				MI_DISP_DPMS_EARLY_EVENT);
 		display->panel->power_mode = power_mode;
-		notify_event = MI_DISP_DPMS_EARLY_EVENT;
-		mi_power_mode = MI_DISP_DPMS_LP1;
 		rc = dsi_panel_set_lp1(display->panel);
+		dsi_display_notify_power_mode(display, MI_DISP_DPMS_LP1,
+				MI_DISP_DPMS_EVENT);
 		break;
 	case SDE_MODE_DPMS_LP2:
+		dsi_display_notify_power_mode(display, MI_DISP_DPMS_LP2,
+				MI_DISP_DPMS_EARLY_EVENT);
 		display->panel->power_mode = power_mode;
-		notify_event = MI_DISP_DPMS_EARLY_EVENT;
-		mi_power_mode = MI_DISP_DPMS_LP2;
 		rc = dsi_panel_set_lp2(display->panel);
+		dsi_display_notify_power_mode(display, MI_DISP_DPMS_LP2,
+				MI_DISP_DPMS_EVENT);
 		break;
 	case SDE_MODE_DPMS_ON:
 		if ((display->panel->power_mode == SDE_MODE_DPMS_LP1) ||
 			(display->panel->power_mode == SDE_MODE_DPMS_LP2)) {
+			dsi_display_notify_power_mode(display, MI_DISP_DPMS_ON,
+					MI_DISP_DPMS_EARLY_EVENT);
 			rc = dsi_panel_set_nolp(display->panel);
 			/* Because M1 exit AOD mode, the TE will be 120HZ */
 			if(mi_get_panel_id_by_dsi_panel(display->panel) == M1_PANEL_PA)
 				rc = dsi_panel_switch(display->panel);
+			dsi_display_notify_power_mode(display, MI_DISP_DPMS_ON,
+					MI_DISP_DPMS_EVENT);
 		}
-		notify_event = MI_DISP_DPMS_EVENT;
-		mi_power_mode = MI_DISP_DPMS_ON;
 		break;
 	case SDE_MODE_DPMS_OFF:
 		if (mi_disp_lhbm_fod_enabled(display->panel))
 			mi_disp_lhbm_fod_allow_tx_lhbm(display, false);
 		mi_disp_feature_event_notify_by_type(mi_get_disp_id(display->display_type),
 			MI_DISP_EVENT_POWER, sizeof(power_mode), power_mode);
-		notify_event = MI_DISP_DPMS_EARLY_EVENT;
-		mi_power_mode = MI_DISP_DPMS_POWERDOWN;
-		goto notify;
+		goto unlock;
 	default:
-		goto free;
+		goto unlock;
 	}
 
 	SDE_EVT32(display->panel->power_mode, power_mode, rc);
@@ -1476,19 +1488,7 @@ int dsi_display_set_power(struct drm_connector *connector,
 			MI_DISP_EVENT_POWER, sizeof(power_mode), power_mode);
 	}
 
-notify:
-	notify_data = kzalloc(sizeof(struct mi_disp_notifier), GFP_KERNEL);
-	if (notify_data != NULL && notify_event != 0) {
-		DSI_INFO("notifying power mode %d", mi_power_mode);
-		notify_data->disp_id = mi_get_disp_id(display->display_type);
-		notify_data->data = &mi_power_mode;
-		mi_disp_notifier_call_chain(notify_event, notify_data);
-	} else {
-		DSI_ERR("could not allocate notify data memory");
-	}
-
-free:
-	kfree(notify_data);
+unlock:
 	mutex_unlock(&display->panel->mi_cfg.doze_lock);
 	return rc;
 }

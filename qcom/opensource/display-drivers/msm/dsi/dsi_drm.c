@@ -6,6 +6,7 @@
 
 
 #include <drm/drm_atomic_helper.h>
+#include <drm/xiaomi/mi_disp_notifier.h>
 #include <drm/drm_atomic.h>
 
 #include "msm_kms.h"
@@ -218,6 +219,9 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 		return;
 	}
 
+	dsi_display_notify_power_mode(display, MI_DISP_DPMS_ON,
+			MI_DISP_DPMS_EARLY_EVENT);
+
 	SDE_ATRACE_BEGIN("dsi_display_prepare");
 	rc = dsi_display_prepare(c_bridge->display);
 	if (rc) {
@@ -235,6 +239,8 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 				c_bridge->id, rc);
 		(void)dsi_display_unprepare(c_bridge->display);
 	}
+	dsi_display_notify_power_mode(display, MI_DISP_DPMS_ON,
+			MI_DISP_DPMS_EVENT);
 	SDE_ATRACE_END("dsi_display_enable");
 
 	rc = dsi_display_splash_res_cleanup(c_bridge->display);
@@ -342,6 +348,13 @@ static void dsi_bridge_post_disable(struct drm_bridge *bridge)
 	}
 
 	display = c_bridge->display;
+	if (!display || !display->panel) {
+		DSI_ERR("Incorrect bridge details\n");
+		return;
+	}
+
+	dsi_display_notify_power_mode(display, MI_DISP_DPMS_POWERDOWN,
+			MI_DISP_DPMS_EARLY_EVENT);
 
 	SDE_ATRACE_BEGIN("dsi_bridge_post_disable");
 	SDE_ATRACE_BEGIN("dsi_display_disable");
@@ -364,6 +377,8 @@ static void dsi_bridge_post_disable(struct drm_bridge *bridge)
 		SDE_ATRACE_END("dsi_bridge_post_disable");
 		return;
 	}
+	dsi_display_notify_power_mode(display, MI_DISP_DPMS_POWERDOWN,
+			MI_DISP_DPMS_EVENT);
 	SDE_ATRACE_END("dsi_bridge_post_disable");
 }
 
