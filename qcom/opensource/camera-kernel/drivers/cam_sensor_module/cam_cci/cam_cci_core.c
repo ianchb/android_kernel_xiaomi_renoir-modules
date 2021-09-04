@@ -1986,6 +1986,7 @@ int32_t cam_cci_core_cfg(struct v4l2_subdev *sd,
 		mutex_unlock(&cci_dev->init_mutex);
 		break;
 	case MSM_CCI_I2C_READ:
+		mutex_lock(&cci_dev->init_mutex);
 #if defined(CONFIG_TARGET_PRODUCT_NUWA)
 		mutex_lock(&cci_dev->cci_master_info[master].master_mutex);
 #endif
@@ -2002,6 +2003,10 @@ int32_t cam_cci_core_cfg(struct v4l2_subdev *sd,
 #if defined(CONFIG_TARGET_PRODUCT_NUWA)
 		mutex_unlock(&cci_dev->cci_master_info[master].master_mutex);
 #endif
+		if (rc < 0)
+			CAM_ERR(CAM_CCI, "CCI read failed: rc=%d sid=0x%x master=%d",
+				rc, cci_ctrl->cci_info->sid << 1, master);
+		mutex_unlock(&cci_dev->init_mutex);
 		break;
 	case MSM_CCI_I2C_WRITE:
 	case MSM_CCI_I2C_WRITE_SEQ:
@@ -2009,6 +2014,7 @@ int32_t cam_cci_core_cfg(struct v4l2_subdev *sd,
 	case MSM_CCI_I2C_WRITE_SYNC:
 	case MSM_CCI_I2C_WRITE_ASYNC:
 	case MSM_CCI_I2C_WRITE_SYNC_BLOCK:
+		mutex_lock(&cci_dev->init_mutex);
 #if defined(CONFIG_TARGET_PRODUCT_NUWA)
 		mutex_lock(&cci_dev->cci_master_info[master].master_mutex);
 #endif
@@ -2023,6 +2029,10 @@ int32_t cam_cci_core_cfg(struct v4l2_subdev *sd,
 		}
 		mutex_unlock(&cci_dev->cci_master_info[master].master_mutex);
 #endif
+		if (rc < 0)
+			CAM_ERR(CAM_CCI, "CCI write failed: rc=%d cmd=%d sid=0x%x master=%d",
+				rc, cci_ctrl->cmd, cci_ctrl->cci_info->sid << 1, master);
+		mutex_unlock(&cci_dev->init_mutex);
 		break;
 	case MSM_CCI_GPIO_WRITE:
 		break;
