@@ -1144,6 +1144,16 @@ static void cnss_release_antenna_sharing(struct cnss_plat_data *plat_priv)
 		coex_antenna_switch_to_mdm_send_sync_msg(plat_priv);
 }
 
+static bool cnss_dms_mac_should_retry(int error)
+{
+	return error == -EAGAIN;
+}
+
+static bool cnss_dms_mac_is_fatal(bool not_provisioned, bool mac_valid)
+{
+	return !not_provisioned && !mac_valid;
+}
+
 static int cnss_setup_dms_mac(struct cnss_plat_data *plat_priv)
 {
 	u32 i;
@@ -1172,11 +1182,12 @@ static int cnss_setup_dms_mac(struct cnss_plat_data *plat_priv)
 				break;
 
 			ret = cnss_qmi_get_dms_mac(plat_priv);
-			if (ret == 0)
+			if (!cnss_dms_mac_should_retry(ret))
 				break;
 			msleep(CNSS_DMS_QMI_CONNECTION_WAIT_MS);
 		}
-		if (!plat_priv->dms.mac_valid) {
+		if (cnss_dms_mac_is_fatal(plat_priv->dms.nv_mac_not_prov,
+					  plat_priv->dms.mac_valid)) {
 			cnss_pr_err("Unable to get MAC from DMS after retries\n");
 			CNSS_ASSERT(0);
 			return -EINVAL;

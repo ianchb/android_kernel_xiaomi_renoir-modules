@@ -5,6 +5,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/hwid.h>
 #include <linux/soc/qcom/qmi.h>
 
 #include "bus.h"
@@ -17,6 +18,9 @@
 #define WLFW_CLIENT_ID			0x4b4e454c
 #define BDF_FILE_NAME_PREFIX		"bdwlan"
 #define ELF_BDF_FILE_NAME		"bdwlan.elf"
+#define ELF_BDF_FILE_NAME_K9		"bd_k9.elf"
+#define ELF_BDF_FILE_NAME_K9_GLOBAL	"bd_k9gl.elf"
+#define ELF_BDF_FILE_NAME_K9_JAPAN	"bd_k9jp.elf"
 #define ELF_BDF_FILE_NAME_GF		"bdwlang.elf"
 #define ELF_BDF_FILE_NAME_PREFIX	"bdwlan.e"
 #define ELF_BDF_FILE_NAME_GF_PREFIX	"bdwlang.e"
@@ -25,8 +29,24 @@
 #define BIN_BDF_FILE_NAME_PREFIX	"bdwlan.b"
 #define BIN_BDF_FILE_NAME_GF_PREFIX	"bdwlang.b"
 #define REGDB_FILE_NAME			"regdb.bin"
+#define REGDB_FILE_NAME_XIAOMI		"regdb_xiaomi.bin"
 #define HDS_FILE_NAME			"hds.bin"
 #define CHIP_ID_GF_MASK			0x10
+#define DMS_MAC_NOT_PROVISIONED		16
+
+static const char *cnss_k9_bdf_name(u32 country)
+{
+	if (country == CountryGlobal)
+		return ELF_BDF_FILE_NAME_K9_GLOBAL;
+	if (country == CountryJapan)
+		return ELF_BDF_FILE_NAME_K9_JAPAN;
+	return ELF_BDF_FILE_NAME_K9;
+}
+
+static int cnss_dms_mac_error(u16 result, u16 error)
+{
+	return error == DMS_MAC_NOT_PROVISIONED ? -result : -EAGAIN;
+}
 
 #define QDSS_TRACE_CONFIG_FILE		"qdss_trace_config"
 /*
@@ -705,12 +725,17 @@ static int cnss_get_bdf_file_name(struct cnss_plat_data *plat_priv,
 {
 	char filename_tmp[MAX_FIRMWARE_NAME_LEN];
 	int ret = 0;
+	u32 project = get_hw_version_platform();
+	u32 country = get_hw_country_version();
 
 	switch (bdf_type) {
 	case CNSS_BDF_ELF:
 		/* Board ID will be equal or less than 0xFF in GF mask case */
 		if (plat_priv->board_info.board_id == 0xFF) {
-			if (plat_priv->chip_info.chip_id & CHIP_ID_GF_MASK)
+			if (project == HARDWARE_PROJECT_K9) {
+				strscpy(filename_tmp, cnss_k9_bdf_name(country),
+					sizeof(filename_tmp));
+			} else if (plat_priv->chip_info.chip_id & CHIP_ID_GF_MASK)
 				snprintf(filename_tmp, filename_len,
 					 ELF_BDF_FILE_NAME_GF);
 			else
@@ -757,7 +782,8 @@ static int cnss_get_bdf_file_name(struct cnss_plat_data *plat_priv,
 		}
 		break;
 	case CNSS_BDF_REGDB:
-		snprintf(filename_tmp, filename_len, REGDB_FILE_NAME);
+		strscpy(filename_tmp, project == HARDWARE_PROJECT_K9 ?
+			REGDB_FILE_NAME_XIAOMI : REGDB_FILE_NAME, sizeof(filename_tmp));
 		break;
 	case CNSS_BDF_HDS:
 		snprintf(filename_tmp, filename_len, HDS_FILE_NAME);
@@ -3562,9 +3588,9 @@ int cnss_qmi_get_dms_mac(struct cnss_plat_data *plat_priv)
 	struct qmi_txn txn;
 	int ret = 0;
 
-	if  (!test_bit(CNSS_QMI_DMS_CONNECTED, &plat_priv->driver_state)) {
+	if (!test_bit(CNSS_QMI_DMS_CONNECTED, &plat_priv->driver_state)) {
 		cnss_pr_err("DMS QMI connection not established\n");
-		return -EINVAL;
+		return -EAGAIN;
 	}
 	cnss_pr_dbg("Requesting DMS MAC address");
 
@@ -3597,7 +3623,9 @@ int cnss_qmi_get_dms_mac(struct cnss_plat_data *plat_priv)
 	if (resp.resp.result != QMI_RESULT_SUCCESS_V01) {
 		cnss_pr_err("QMI_DMS_GET_MAC_ADDRESS_REQ_V01 failed, result: %d, err: %d\n",
 			    resp.resp.result, resp.resp.error);
-		ret = -resp.resp.result;
+		if (resp.resp.error == DMS_MAC_NOT_PROVISIONED)
+			plat_priv->dms.nv_mac_not_prov = 1;
+		ret = cnss_dms_mac_error(resp.resp.result, resp.resp.error);
 		goto out;
 	}
 	if (!resp.mac_address_valid ||
