@@ -3098,6 +3098,7 @@ static int dsi_panel_parse_dsc_params(struct dsi_panel *panel, struct dsi_displa
 				struct dsi_parser_utils *utils)
 {
 	u32 data;
+	u64 dsc_panel_id;
 	int rc = -EINVAL;
 	int intf_width;
 	const char *compression;
@@ -3118,6 +3119,9 @@ static int dsi_panel_parse_dsc_params(struct dsi_panel *panel, struct dsi_displa
 		DSI_DEBUG("dsc compression is not enabled for the mode\n");
 		return 0;
 	}
+
+	if (utils->read_u64(utils->data, "mi,mdss-dsc-panel-id", &dsc_panel_id))
+		dsc_panel_id = panel->mi_cfg.mi_panel_id;
 
 	rc = utils->read_u32(utils->data, "qcom,mdss-dsc-version", &data);
 	if (rc) {
@@ -3249,7 +3253,7 @@ static int dsi_panel_parse_dsc_params(struct dsi_panel *panel, struct dsi_displa
 		priv_info->dsc.config.slice_width);
 
 	rc = sde_dsc_populate_dsc_config(&priv_info->dsc.config,
-			priv_info->dsc.scr_rev, panel->mi_cfg.mi_panel_id);
+			priv_info->dsc.scr_rev, dsc_panel_id);
 	if (rc) {
 		DSI_DEBUG("failed populating dsc params\n");
 		rc = -EINVAL;
