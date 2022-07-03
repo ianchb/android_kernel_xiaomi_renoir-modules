@@ -257,6 +257,7 @@ struct sde_encoder_virt {
 	struct cpumask valid_cpu_mask;
 	struct msm_mode_info mode_info;
 	bool delay_kickoff;
+	bool first_kickoff_done;
 	bool autorefresh_solver_disable;
 	bool ctl_done_supported;
 	wait_queue_head_t vsync_event_wq;

@@ -45,6 +45,8 @@
 #include "sde_encoder_dce.h"
 #include "sde_vm.h"
 #include "sde_fence.h"
+#include "dsi_display.h"
+#include "mi_panel_id.h"
 
 
 #define SDE_DEBUG_ENC(e, fmt, ...) SDE_DEBUG("enc%d " fmt,\
@@ -4999,6 +5001,35 @@ end:
 	return ret;
 }
 
+static void sde_encoder_check_initial_refresh(struct sde_encoder_virt *sde_enc)
+{
+	struct sde_encoder_phys *phys = sde_enc->cur_master;
+	struct sde_connector *conn;
+	struct dsi_display *display;
+	struct drm_event event = {
+		.type = DRM_EVENT_PANEL_DEAD,
+		.length = sizeof(bool),
+	};
+
+	if (!phys || !phys->connector || !sde_enc->crtc || !sde_enc->crtc->state)
+		return;
+	conn = to_sde_connector(phys->connector);
+	if (conn->connector_type != DRM_MODE_CONNECTOR_DSI)
+		return;
+	display = conn->display;
+	if (!display || !display->panel || !mi_is_k9_panel(display->panel))
+		return;
+	if (cmpxchg(&sde_enc->first_kickoff_done, false, true))
+		return;
+	if (drm_mode_vrefresh(&sde_enc->crtc->state->adjusted_mode) == 60)
+		return;
+
+	/* Splash takeover skips the K9 panel's initial non-60 Hz mode set. */
+	conn->panel_dead = true;
+	msm_mode_object_event_notify(&conn->base.base, conn->base.dev,
+			&event, (u8 *)&conn->panel_dead);
+}
+
 void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 {
 	struct sde_encoder_virt *sde_enc;
@@ -5050,6 +5081,8 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 	if (sde_enc->autorefresh_solver_disable &&
 			!_sde_encoder_is_autorefresh_enabled(sde_enc))
 		_sde_encoder_update_rsc_client(drm_enc, true);
+
+	sde_encoder_check_initial_refresh(sde_enc);
 
 	SDE_ATRACE_END("encoder_kickoff");
 }
