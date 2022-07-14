@@ -126,7 +126,7 @@ static void sde_dimming_bl_notify(struct sde_connector *conn, struct dsi_backlig
 	msm_mode_object_event_notify(&conn->base.base, conn->base.dev, &event, (u8 *)&bl_info);
 }
 
-static int sde_backlight_device_update_status(struct backlight_device *bd)
+static int sde_backlight_device_update_status_hw(struct backlight_device *bd)
 {
 	int brightness;
 	struct dsi_display *display;
@@ -216,6 +216,14 @@ done:
 		(int)(elapsed_us / 1000), (int)(elapsed_us % 1000));
 
 	return rc;
+}
+
+static int sde_backlight_device_update_status(struct backlight_device *bd)
+{
+	int ret = sde_backlight_device_update_status_hw(bd);
+
+	sysfs_notify(&bd->dev.kobj, NULL, "brightness");
+	return ret;
 }
 
 static int sde_backlight_device_get_brightness(struct backlight_device *bd)
@@ -886,7 +894,7 @@ static int _sde_connector_update_bl_scale(struct sde_connector *c_conn)
 	return rc;
 }
 
-void sde_connector_set_colorspace(struct sde_connector *c_conn)
+static void sde_connector_set_colorspace(struct sde_connector *c_conn)
 {
 	int rc = 0;
 
@@ -1119,7 +1127,6 @@ end:
 int sde_connector_prepare_commit(struct drm_connector *connector)
 {
 	struct sde_connector *c_conn;
-	struct sde_connector_state *c_state;
 	struct msm_display_conn_params params;
 	int rc;
 
@@ -1129,7 +1136,6 @@ int sde_connector_prepare_commit(struct drm_connector *connector)
 	}
 
 	c_conn = to_sde_connector(connector);
-	c_state = to_sde_connector_state(connector->state);
 	if (!c_conn->display) {
 		SDE_ERROR("invalid connector display\n");
 		return -EINVAL;
@@ -1823,7 +1829,7 @@ static int _sde_connector_set_prop_dyn_transfer_time(struct sde_connector *c_con
 
 	rc = c_conn->ops.update_transfer_time(c_conn->display, val);
 	if (rc)
-		SDE_ERROR_CONN(c_conn, "updating transfer time failed, val: %u, rc %d\n", val, rc);
+		SDE_ERROR_CONN(c_conn, "updating transfer time failed, val: %llu, rc %d\n", val, rc);
 
 	return rc;
 }
@@ -2568,7 +2574,8 @@ static ssize_t _sde_debugfs_conn_cmd_rx_write(struct file *file,
 		token = strsep(&input_copy, delim);
 	}
 
-	if (!buffer[0] || buffer[0] > MAX_CMD_RECEIVE_SIZE) {
+	BUILD_BUG_ON(sizeof(c_conn->cmd_rx_buf) < U8_MAX);
+	if (!buf_size || !buffer[0]) {
 		SDE_ERROR("invalid rx length\n");
 		rc = -EFAULT;
 		goto end1;
@@ -2576,11 +2583,6 @@ static ssize_t _sde_debugfs_conn_cmd_rx_write(struct file *file,
 
 	SDE_DEBUG("command packet size in bytes: %u, rx len: %u\n",
 			buf_size, buffer[0]);
-	if (!buf_size) {
-		rc = -EFAULT;
-		goto end1;
-	}
-
 	mutex_lock(&c_conn->lock);
 	c_conn->rx_len = c_conn->ops.cmd_receive(c_conn->display, buffer + 1,
 			buf_size - 1, c_conn->cmd_rx_buf, buffer[0]);
