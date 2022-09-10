@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+ccflags-y += -DCONFIG_QPNP_PBS_MODULE=1
+ccflags-y += -DQCOM_HAPTIC_BOB -DQCOM_HAPTIC_F0_PROTECT
+obj-m += qpnp-pbs.o qcom-hv-haptics.o
