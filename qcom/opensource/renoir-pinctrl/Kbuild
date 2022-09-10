@@ -1,0 +1,2 @@
+obj-m += pinctrl-renoir.o
+pinctrl-renoir-y := pinctrl-msm.o pinctrl-shima.o
