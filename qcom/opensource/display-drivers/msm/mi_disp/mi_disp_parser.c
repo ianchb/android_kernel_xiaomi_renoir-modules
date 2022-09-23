@@ -408,6 +408,8 @@ int mi_dsi_panel_parse_config(struct dsi_panel *panel)
 
 	mi_cfg->panel_build_id_read_needed =
 		utils->read_bool(utils->data, "mi,panel-build-id-read-needed");
+	panel->aod_nolp_command_enabled =
+		utils->read_bool(utils->data, "mi,aod-nolp-command-enabled");
 	if (mi_cfg->panel_build_id_read_needed) {
 		rc = dsi_panel_parse_build_id_read_config(panel);
 		if (rc) {

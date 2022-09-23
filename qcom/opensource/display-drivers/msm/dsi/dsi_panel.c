@@ -741,6 +741,51 @@ error:
 	return rc;
 }
 
+static int dsi_panel_update_doze(struct dsi_panel *panel)
+{
+	enum dsi_cmd_set_type type;
+	int rc;
+
+	if (panel->doze_mode_active == panel->doze_mode_requested)
+		return 0;
+
+	switch (panel->doze_mode_requested) {
+	case DSI_DOZE_MODE_NOLP:
+		if (panel->aod_nolp_command_enabled)
+			type = panel->doze_mode_active == DSI_DOZE_MODE_LP_LBM ?
+				DSI_CMD_SET_MI_DOZE_LBM_NOLP :
+				DSI_CMD_SET_MI_DOZE_HBM_NOLP;
+		else
+			type = DSI_CMD_SET_NOLP;
+		break;
+	case DSI_DOZE_MODE_LP_LBM:
+		type = DSI_CMD_SET_MI_DOZE_LBM;
+		break;
+	case DSI_DOZE_MODE_LP_HBM:
+		type = DSI_CMD_SET_MI_DOZE_HBM;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	rc = dsi_panel_tx_cmd_set(panel, type);
+	if (!rc)
+		panel->doze_mode_active = panel->doze_mode_requested;
+	return rc;
+}
+
+static int dsi_panel_set_doze_status(struct dsi_panel *panel, bool status)
+{
+	panel->doze_mode_requested = status ?
+		(panel->mi_cfg.last_bl_level > 100 ?
+		 DSI_DOZE_MODE_LP_HBM : DSI_DOZE_MODE_LP_LBM) : DSI_DOZE_MODE_NOLP;
+
+	if (!panel->bl_config.allow_bl_update)
+		return 0;
+
+	return dsi_panel_update_doze(panel);
+}
+
 int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 {
 	int rc = 0;
@@ -792,6 +837,10 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 	}
 
 	mi_dsi_panel_update_last_bl_level(panel, bl_lvl);
+
+	if (mi_is_k9_panel(panel) && !rc)
+		rc = dsi_panel_set_doze_status(panel,
+				panel->doze_mode_requested != DSI_DOZE_MODE_NOLP);
 
 	return rc;
 }
@@ -4894,6 +4943,10 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 		panel->power_mode != SDE_MODE_DPMS_LP2)
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_IDLE);
+	if (mi_is_k9_panel(panel)) {
+		rc = dsi_panel_set_doze_status(panel, true);
+		goto exit;
+	}
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP1);
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n",
@@ -4903,6 +4956,8 @@ exit:
 	mutex_unlock(&panel->panel_lock);
 
 	DISP_TIME_INFO("%s panel: DSI_CMD_SET_LP1\n", panel->type);
+	if (mi_is_k9_panel(panel))
+		return rc;
 
 	disp_id = mi_get_disp_id(panel->type);
 	if (disp_id == MI_DISP_PRIMARY)
@@ -4928,6 +4983,11 @@ int dsi_panel_set_lp2(struct dsi_panel *panel)
 	mutex_lock(&panel->panel_lock);
 	if (!panel->panel_initialized)
 		goto exit;
+
+	if (mi_is_k9_panel(panel)) {
+		rc = dsi_panel_set_doze_status(panel, true);
+		goto exit;
+	}
 
 	if (panel->mi_cfg.panel_state == PANEL_STATE_DOZE_HIGH
 		|| panel->mi_cfg.panel_state == PANEL_STATE_DOZE_LOW
@@ -4963,6 +5023,16 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 	mutex_lock(&panel->panel_lock);
 	if (!panel->panel_initialized)
 		goto exit;
+
+	if (mi_is_k9_panel(panel)) {
+		if (dsi_panel_is_type_oled(panel) &&
+		    (panel->power_mode == SDE_MODE_DPMS_LP1 ||
+		     panel->power_mode == SDE_MODE_DPMS_LP2))
+			dsi_pwr_panel_regulator_mode_set(&panel->power_info,
+					"ibb", REGULATOR_MODE_NORMAL);
+		rc = dsi_panel_set_doze_status(panel, false);
+		goto exit;
+	}
 
 	if (mi_dsi_panel_new_aod(panel)) {
 		rc = mi_dsi_panel_set_nolp_locked(panel);
@@ -5574,6 +5644,8 @@ int dsi_panel_disable(struct dsi_panel *panel)
 	}
 	panel->panel_initialized = false;
 	panel->power_mode = SDE_MODE_DPMS_OFF;
+	panel->doze_mode_active = DSI_DOZE_MODE_NOLP;
+	panel->doze_mode_requested = DSI_DOZE_MODE_NOLP;
 
 	mi_cfg->feature_val[DISP_FEATURE_HBM] = FEATURE_OFF;
 	mi_cfg->feature_val[DISP_FEATURE_HBM_FOD] = FEATURE_OFF;

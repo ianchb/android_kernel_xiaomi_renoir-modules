@@ -141,6 +141,7 @@ struct dsi_backlight_config {
 	u32 bl_level;
 	u32 bl_scale;
 	u32 bl_scale_sv;
+	bool allow_bl_update;
 	bool bl_inverted_dbv;
 	/* digital dimming backlight LUT */
 	struct drm_msm_dimming_bl_lut *dimming_bl_lut;
@@ -220,6 +221,12 @@ struct dsi_panel_ops {
 	int (*trigger_esd_attack)(struct dsi_panel *panel);
 };
 
+enum dsi_doze_mode_type {
+	DSI_DOZE_MODE_NOLP,
+	DSI_DOZE_MODE_LP_LBM,
+	DSI_DOZE_MODE_LP_HBM,
+};
+
 struct dsi_panel {
 	const char *name;
 	const char *type;
@@ -283,6 +290,9 @@ struct dsi_panel {
 
 	int panel_test_gpio;
 	int power_mode;
+	enum dsi_doze_mode_type doze_mode_active;
+	enum dsi_doze_mode_type doze_mode_requested;
+	bool aod_nolp_command_enabled;
 	enum dsi_panel_physical_type panel_type;
 
 	struct dsi_panel_ops panel_ops;

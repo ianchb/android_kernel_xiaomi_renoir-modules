@@ -26,6 +26,11 @@
 #define M18_38_0C_0A_SEC_PANEL_ID   0x004D313853380C00
 #define N11_42_02_0A_PANEL_ID  0x004E313100420200
 
+static inline bool mi_is_k9_panel(struct dsi_panel *panel)
+{
+	return (panel->mi_cfg.mi_panel_id >> 32) == 0x4B39;
+}
+
 /* PA: Primary display, First selection screen
  * PB: Primary display, Second selection screen
  * SA: Secondary display, First selection screen
