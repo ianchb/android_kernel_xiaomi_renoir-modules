@@ -8005,6 +8005,15 @@ int dsi_display_set_mode(struct dsi_display *display,
 			timing.h_active, timing.v_active, timing.refresh_rate,
 			adj_mode.priv_info->clk_rate_hz);
 
+	if (display->panel->cur_mode->timing.refresh_rate != timing.refresh_rate) {
+		struct mi_disp_notifier data = {
+			.disp_id = mi_get_disp_id(display->display_type),
+			.data = &timing.refresh_rate,
+		};
+
+		mi_disp_notifier_call_chain(MI_DISP_FPS_CHANGE_EVENT, &data);
+	}
+
 	if (timing.h_skew) {
 		ddic_mode = timing.h_skew >> 14;
 		fps = (timing.h_skew >> 7) & 0x7F;
