@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+obj-m += mmhardware_others.o mmhardware_sysfs.o

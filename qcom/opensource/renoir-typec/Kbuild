@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+ccflags-y += -I$(srctree)/drivers/usb/typec/ucsi
+ccflags-y += -DCONFIG_QTI_PMIC_GLINK_MODULE=1 -DCONFIG_UCSI_QTI_GLINK_MODULE=1
+ccflags-y += -DCONFIG_QCOM_FSA4480_I2C=1 -DCONFIG_MMHARDWARE_OTHER_DETECTION=1
+obj-m += ucsi_glink.o fsa4480-i2c.o
