@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -I$(src)/synx -I$(src)/include -I$(src)/include/uapi
+ccflags-y += -I$(RENOIR_MODULES)/include -I$(RENOIR_MODULES)/renoir-smmu/include
+ccflags-y += -I$(RENOIR_MODULES)/renoir-vidc/include/uapi/vidc -I$(RENOIR_DT_INCLUDE)
+ccflags-y += -DCVP_MDT_ENABLED -DCONFIG_MSM_CVP_MODULE=1 -DCONFIG_QCOM_MDT_LOADER_MODULE=1
+ccflags-y += -DCONFIG_MSM_GLOBAL_SYNX_MODULE=1 -DCONFIG_QCOM_SCM_MODULE=1
+ccflags-y += -DCONFIG_QCOM_SMEM_MODULE=1 -DCONFIG_QCOM_LLCC_MODULE=1
+obj-m += qcom_ipc_lite.o synx-driver.o msm-cvp.o
+qcom_ipc_lite-y := synx/qcom_ipc_lite.o
+synx-driver-y := synx/synx.o synx/synx_util.o synx/synx_debugfs.o
+msm-cvp-y := cvp.o msm_cvp_ioctl.o msm_cvp_platform.o msm_cvp_common.o \
+	msm_cvp_core.o msm_cvp.o msm_smem.o msm_cvp_debug.o msm_cvp_res_parse.o \
+	cvp_hfi.o hfi_response_handler.o hfi_packetization.o cvp_core_hfi.o \
+	msm_cvp_clocks.o msm_cvp_dsp.o msm_cvp_buf.o msm_cvp_synx.o cvp_fw_load.o
