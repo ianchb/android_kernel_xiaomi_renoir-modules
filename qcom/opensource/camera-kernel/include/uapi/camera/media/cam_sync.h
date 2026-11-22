@@ -147,7 +147,11 @@
 #define CAM_SYNC_CRE_EVENT_HW_ERR              (CAM_SYNC_CRE_EVENT_START + 5)
 #define CAM_SYNC_CRE_EVENT_END                 (CAM_SYNC_CRE_EVENT_START + 50)
 
+#ifdef CAM_SHIMA_LEGACY_ABI
+#define CAM_SYNC_EVENT_MAX         7
+#else
 #define CAM_SYNC_EVENT_MAX         8
+#endif
 #define CAM_SYNC_EVENT_REASON_CODE_INDEX  0
 
 /* Fence types supported by the driver */
