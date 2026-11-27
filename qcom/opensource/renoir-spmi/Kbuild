@@ -1,1 +1,2 @@
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
 obj-m += regmap-spmi.o spmi-pmic-arb.o qcom-spmi-pmic.o pinctrl-spmi-gpio.o qcom-spmi-adc5.o qcom-vadc-common.o qcom-spmi-temp-alarm.o qcom-spmi-sdam.o

@@ -1,0 +1,3 @@
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+obj-m += bcl_pmic5.o mi_thermal_interface.o
+CFLAGS_bcl_pmic5.o += -DCONFIG_IPC_LOGGING=1

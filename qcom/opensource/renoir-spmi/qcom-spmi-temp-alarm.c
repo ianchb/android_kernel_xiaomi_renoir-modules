@@ -15,6 +15,7 @@
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/thermal.h>
+#include <linux/renoir_thermal.h>
 
 #define QPNP_TM_REG_DIG_MINOR		0x00
 #define QPNP_TM_REG_DIG_MAJOR		0x01
@@ -486,6 +487,24 @@ static int qpnp_tm_probe(struct platform_device *pdev)
 
 	return 0;
 }
+
+static struct platform_driver qpnp_tm_driver;
+
+struct device *renoir_pmic_thermal_get_zone_device(struct device *sensor)
+{
+	struct qpnp_tm_chip *chip;
+	struct device *zone = ERR_PTR(-EPROBE_DEFER);
+
+	device_lock(sensor);
+	if (sensor->driver == &qpnp_tm_driver.driver) {
+		chip = dev_get_drvdata(sensor);
+		if (chip && chip->initialized && !IS_ERR_OR_NULL(chip->tz_dev))
+			zone = get_device(&chip->tz_dev->device);
+	}
+	device_unlock(sensor);
+	return zone;
+}
+EXPORT_SYMBOL_GPL(renoir_pmic_thermal_get_zone_device);
 
 static const struct of_device_id qpnp_tm_match_table[] = {
 	{ .compatible = "qcom,spmi-temp-alarm" },
