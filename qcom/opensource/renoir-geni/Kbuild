@@ -1,0 +1,7 @@
+ccflags-y += -I$(srctree)/drivers/dma
+obj-m += qcom-renoir-gpi.o
+qcom-renoir-gpi-y := gpi.o
+obj-m += spi-renoir-geni.o
+spi-renoir-geni-y := spi.o
+obj-m += i2c-renoir-geni.o
+i2c-renoir-geni-y := i2c.o
