@@ -41,6 +41,11 @@ static struct qcom_ssr_subsystem *qcom_ssr_get_subsys(const char *name)
 		goto out;
 	}
 	info->name = kstrdup_const(name, GFP_KERNEL);
+	if (!info->name) {
+		kfree(info);
+		info = ERR_PTR(-ENOMEM);
+		goto out;
+	}
 	srcu_init_notifier_head(&info->notifier_list);
 
 	/* Add to global notification list */
@@ -153,7 +158,7 @@ static void ssr_notify_unprepare(struct rproc_subdev *subdev)
  * registered listeners for the remoteproc when it's SSR events occur
  * (pre/post startup and pre/post shutdown).
  */
-void qcom_add_ssr_subdev(struct rproc *rproc, struct qcom_rproc_ssr *ssr,
+int qcom_add_ssr_subdev(struct rproc *rproc, struct qcom_rproc_ssr *ssr,
 			 const char *ssr_name)
 {
 	struct qcom_ssr_subsystem *info;
@@ -161,7 +166,7 @@ void qcom_add_ssr_subdev(struct rproc *rproc, struct qcom_rproc_ssr *ssr,
 	info = qcom_ssr_get_subsys(ssr_name);
 	if (IS_ERR(info)) {
 		dev_err(&rproc->dev, "Failed to add ssr subdevice\n");
-		return;
+		return PTR_ERR(info);
 	}
 
 	ssr->info = info;
@@ -171,6 +176,7 @@ void qcom_add_ssr_subdev(struct rproc *rproc, struct qcom_rproc_ssr *ssr,
 	ssr->subdev.unprepare = ssr_notify_unprepare;
 
 	rproc_add_subdev(rproc, &ssr->subdev);
+	return 0;
 }
 EXPORT_SYMBOL_GPL(qcom_add_ssr_subdev);
 

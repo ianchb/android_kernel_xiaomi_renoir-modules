@@ -36,8 +36,8 @@ static void glink_subdev_unprepare(struct rproc_subdev *subdev)
  * @glink:	reference to a GLINK subdev context
  * @ssr_name:	identifier of the associated remoteproc for ssr notifications
  */
-void qcom_add_glink_subdev(struct rproc *rproc, struct qcom_rproc_glink *glink,
-			   const char *ssr_name)
+int qcom_add_glink_subdev(struct rproc *rproc, struct qcom_rproc_glink *glink,
+			 const char *ssr_name)
 {
 	struct device *dev = &rproc->dev;
 
@@ -47,18 +47,20 @@ void qcom_add_glink_subdev(struct rproc *rproc, struct qcom_rproc_glink *glink,
 		glink->node = of_get_child_by_name(dev->parent->of_node,
 					      "glink-edge");
 	if (!glink->node)
-		return;
+		return -ENODEV;
 
 	glink->ssr_name = kstrdup_const(ssr_name, GFP_KERNEL);
-	if (!glink->ssr_name)
-		return;
-
+	if (!glink->ssr_name) {
+		of_node_put(glink->node);
+		glink->node = NULL;
+		return -ENOMEM;
+	}
 	glink->dev = dev;
 	glink->subdev.start = glink_subdev_start;
 	glink->subdev.stop = glink_subdev_stop;
 	glink->subdev.unprepare = glink_subdev_unprepare;
-
 	rproc_add_subdev(rproc, &glink->subdev);
+	return 0;
 }
 EXPORT_SYMBOL_GPL(qcom_add_glink_subdev);
 

@@ -8,7 +8,7 @@ struct qcom_rproc_ssr {
 	struct rproc_subdev subdev;
 	struct qcom_ssr_subsystem *info;
 };
-void qcom_add_ssr_subdev(struct rproc *rproc, struct qcom_rproc_ssr *ssr,
+int qcom_add_ssr_subdev(struct rproc *rproc, struct qcom_rproc_ssr *ssr,
 			 const char *ssr_name);
 void qcom_remove_ssr_subdev(struct rproc *rproc, struct qcom_rproc_ssr *ssr);
 #endif

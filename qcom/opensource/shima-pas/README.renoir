@@ -1,0 +1,9 @@
+Shima ADSP adapter using fixed certified ACK public remoteproc KMI.
+Hardware IDs, resource votes and mailbox protocol derive from pinned
+SM8350 2c0d4b8372fd7d9648f2ff140130387efe200b0f. Lifecycle follows matching
+ACK dafddb0e137a34c9727071ffd3bb0af9b1ccb3c3 and covers recovery re-loads.
+AOP and proxy votes are rearmed in every load, before segment writes and
+PAS authentication; failure/stop paths release votes and balance AOP off.
+Core MDT metadata requests still precede the load callback. Legacy full
+ramdump/device interfaces, shutdown-ack IRQ and shared SCM performance
+votes remain open parity work before runtime/Recovery validation.
