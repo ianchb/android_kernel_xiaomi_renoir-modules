@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 ccflags-y += -I$(src)/include -I$(src)/../../include
 ccflags-y += -DCONFIG_QTI_BATTERY_CHARGER_MODULE=1 -DCONFIG_QTI_PMIC_GLINK_MODULE=1
+ccflags-y += -DCONFIG_BQ2597X=1 -DCONFIG_RENOIR_FOR_BUILD=1
 obj-m += qti_battery_charger.o
 qti_battery_charger-y := qti_battery_charger_core.o qti_battery_charger_xiaomi.o

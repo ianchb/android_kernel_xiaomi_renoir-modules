@@ -5,7 +5,7 @@
 
 #define pr_fmt(fmt)	"BATTERY_CHG: %s: " fmt, __func__
 
-#include <drm/mi_disp_notifier.h>
+#include <drm/xiaomi/mi_disp_notifier.h>
 #include <linux/debugfs.h>
 #include <linux/delay.h>
 #include <linux/device.h>
@@ -27,6 +27,7 @@
 #endif
 
 #include "qti_battery_charger.h"
+#include "qti_battery_charger_vendor.h"
 
 static const int battery_prop_map[BATT_PROP_MAX] = {
 	[BATT_STATUS]		= POWER_SUPPLY_PROP_STATUS,
@@ -71,7 +72,7 @@ static const int wls_prop_map[WLS_PROP_MAX] = {
 	[WLS_VOLT_MAX]		= POWER_SUPPLY_PROP_VOLTAGE_MAX,
 	[WLS_CURR_NOW]		= POWER_SUPPLY_PROP_CURRENT_NOW,
 	[WLS_CURR_MAX]		= POWER_SUPPLY_PROP_CURRENT_MAX,
-	[WLS_TX_ADAPTER]	= POWER_SUPPLY_PROP_TX_ADAPTER,
+	[WLS_TX_ADAPTER]	= -1,
 };
 
 static const int xm_prop_map[XM_PROP_MAX] = {
@@ -648,9 +649,6 @@ static enum power_supply_property wls_props[] = {
 	POWER_SUPPLY_PROP_VOLTAGE_MAX,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_CURRENT_MAX,
-#if defined(CONFIG_MI_WIRELESS)
-	POWER_SUPPLY_PROP_TX_ADAPTER,
-#endif
 };
 
 static const struct power_supply_desc wls_psy_desc = {
@@ -734,7 +732,7 @@ typedef enum {
 
 struct quick_charge {
 	int adap_type;
-	enum power_supply_quick_charge_type adap_cap;
+	enum qti_quick_charge_type adap_cap;
 };
 
 struct quick_charge adapter_cap[11] = {
@@ -853,11 +851,6 @@ int usb_psy_get_prop(struct power_supply *psy,
 	int prop_id, rc;
 
 	pval->intval = -ENODATA;
-	if (prop == POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE)
-	{
-		pval->intval = get_quick_charge_type(bcdev);
-		return 0;
-	}
 
 	prop_id = get_property_id(pst, prop);
 	if (prop_id < 0)
@@ -919,7 +912,6 @@ static enum power_supply_property usb_props[] = {
 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
 	POWER_SUPPLY_PROP_USB_TYPE,
 	POWER_SUPPLY_PROP_TEMP,
-	POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE,
 };
 
 static enum power_supply_usb_type usb_psy_supported_types[] = {
@@ -933,6 +925,32 @@ static enum power_supply_usb_type usb_psy_supported_types[] = {
 	POWER_SUPPLY_USB_TYPE_PD_DRP,
 	POWER_SUPPLY_USB_TYPE_PD_PPS,
 	POWER_SUPPLY_USB_TYPE_APPLE_BRICK_ID,
+};
+
+static ssize_t bc_usb_quick_charge_type_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct power_supply *psy = dev_get_drvdata(dev);
+	struct battery_chg_dev *bcdev = power_supply_get_drvdata(psy);
+
+	return sysfs_emit(buf, "%d\n", get_quick_charge_type(bcdev));
+}
+
+static struct device_attribute bc_usb_quick_charge_type_attr =
+	__ATTR(quick_charge_type, 0444, bc_usb_quick_charge_type_show, NULL);
+
+static struct attribute *bc_usb_attrs[] = {
+	&bc_usb_quick_charge_type_attr.attr,
+	NULL,
+};
+
+static const struct attribute_group bc_usb_group = {
+	.attrs = bc_usb_attrs,
+};
+
+static const struct attribute_group *bc_usb_groups[] = {
+	&bc_usb_group,
+	NULL,
 };
 
 static struct power_supply_desc usb_psy_desc = {
@@ -1217,6 +1235,7 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 					0, 0, psy, &psy_tzd_ops, NULL, 0, 0);
 #endif
 
+	psy_cfg.attr_grp = bc_usb_groups;
 	bcdev->psy_list[PSY_TYPE_USB].psy =
 		devm_power_supply_register(bcdev->dev, &usb_psy_desc, &psy_cfg);
 	if (IS_ERR(bcdev->psy_list[PSY_TYPE_USB].psy)) {
@@ -1225,6 +1244,7 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 		return rc;
 	}
 
+	psy_cfg.attr_grp = NULL;
 	bcdev->psy_list[PSY_TYPE_WLS].psy =
 		devm_power_supply_register(bcdev->dev, &wls_psy_desc, &psy_cfg);
 	if (IS_ERR(bcdev->psy_list[PSY_TYPE_WLS].psy)) {
@@ -1880,7 +1900,7 @@ static const struct attribute_group *battery_class_groups[] = {
 static void battery_chg_add_debugfs(struct battery_chg_dev *bcdev)
 {
 	int rc;
-	struct dentry *dir, *file;
+	struct dentry *dir;
 
 	dir = debugfs_create_dir("battery_charger", NULL);
 	if (IS_ERR(dir)) {
@@ -1890,19 +1910,11 @@ static void battery_chg_add_debugfs(struct battery_chg_dev *bcdev)
 		return;
 	}
 
-	file = debugfs_create_bool("block_tx", 0600, dir, &bcdev->block_tx);
-	if (IS_ERR(file)) {
-		rc = PTR_ERR(file);
-		pr_err("Failed to create block_tx debugfs file, rc=%d\n",
-			rc);
-		goto error;
-	}
+	debugfs_create_bool("block_tx", 0600, dir, &bcdev->block_tx);
 
 	bcdev->debugfs_dir = dir;
 
 	return;
-error:
-	debugfs_remove_recursive(dir);
 }
 #else
 static void battery_chg_add_debugfs(struct battery_chg_dev *bcdev) { }
