@@ -1,0 +1,3 @@
+Source: matching ACK dafddb0e137a34c9727071ffd3bb0af9b1ccb3c3, drivers/remoteproc/.
+Build only the vendor helper through allowed certified KMI. Public core
+layouts are unchanged; runtime platform integration is tracked separately.
