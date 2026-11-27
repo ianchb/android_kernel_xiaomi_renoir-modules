@@ -1,0 +1,21 @@
+Renoir uncached DMA-BUF heap
+
+Source: certified ACK dafddb0e137a34c9727071ffd3bb0af9b1ccb3c3,
+drivers/dma-buf/heaps/system_heap.c. Original copyright/license retained.
+Allocation, SG attachments, mmap/vmap, zeroing and release use the same native
+implementation. Core page-pool objects stay opaque through the four actual
+permitted dmabuf_page_pool_* KMI interfaces. There is no copied core pool
+layout, extra core export or private-symbol lookup. The optional pool-size
+metric is omitted because no opaque KMI query exposes it.
+
+Provide the required system-uncached heap only. A real module-owned device
+performs initial DMA cache maintenance, with its mask set before publication.
+All failed initialization paths unregister and wait for device release before
+returning. No fallible operation follows heap publication. The provider is
+permanent, like the ACK heap's module, because ACK heap FDs cannot be safely
+unregistered while open. Initial DMA-map errors are handled before export.
+
+Load renoir_system_heap.ko before Q6 memory allocation users. This is a kernel
+DMA-BUF allocator, not a userspace ION ioctl compatibility implementation and
+not a declaration that the full Q6/PCM audio stack is working. The certified
+Image and its config are unchanged.

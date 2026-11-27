@@ -1,0 +1,29 @@
+Renoir native DMA-BUF audio memory
+
+msm_audio_mem_dlkm is a separate real provider, not part of q6_dlkm. The old
+msm_audio_ion_* names remain vendor interfaces; their implementation uses
+native DMA-BUF/DMA APIs and the real system-uncached heap. The unused internal
+ionflag output parameter is removed from the three selected consumers. No
+ION ioctl ABI or cached flag is fabricated. Unselected VM transports retain
+their separate historical sources and are not supported by this Renoir graph.
+
+The device must have native IOMMU mapping before a Shima SMMU context probes.
+Keep the DT-masked SID in the upper APR address word, validate 32-bit IOVA
+bounds and ensure every mapped SG entry covers one continuous firmware range.
+Repeated imports of one buffer share a mapping per context with balanced
+references. Independent CMA context handling does not merge into the primary
+context. Both compiled Renoir trees have the primary SMMU node (SID 0x2001,
+mask 0xf, APR wire SID 1) and a separate CMA node without an IOMMU specifier,
+matching the pinned Shima source. Allocation/import/CPU-map
+errors clean up their owned references exactly once. Device removal blocks
+new mappings and waits for active mappings to drain before DMA teardown.
+
+DMA-BUF mmap and cache operations delegate to the actual exporter and preserve
+its errors. Persistent kernel-map lifetime follows the original caller
+contract. Cached imported-buffer ownership around actual DSP command handoffs
+still needs a complete Q6/calibration/PCM review; this provider's build and
+unit tests are not an assertion that the whole audio path is runtime-verified.
+
+The native memory module and heap pass W=1, LTO, modpost, link, BTF and combined
+KMI/provider/CRC validation. Calibration/AIO consumer objects compile. The
+remaining Q6ASM compress UAPI and full PCM/hostless/codec graph remain open.

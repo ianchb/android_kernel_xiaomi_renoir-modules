@@ -25,7 +25,7 @@ apr_dlkm-y := ipc/apr.o ipc/apr_v2.o ipc/apr_tal_rpmsg.o
 
 # dsp
 obj-m += q6_dlkm.o
-q6_dlkm-y := dsp/msm-audio-event-notify.o dsp/audio_calibration.o dsp/audio_cal_utils.o dsp/q6adm.o dsp/q6afe.o dsp/q6asm.o dsp/q6audio-v2.o dsp/q6voice.o dsp/q6core.o dsp/q6common.o dsp/rtac.o dsp/q6lsm.o dsp/adsp_err.o dsp/msm_audio_ion.o dsp/q6_init.o dsp/model_loader.o dsp/apr_elliptic.o dsp/elliptic/elliptic.o dsp/elliptic/elliptic_sysfs.o dsp/elliptic/elliptic_mixer_controls.o dsp/elliptic/io_modules/msm/elliptic_data_msm_io.o dsp/elliptic/io_modules/userspace/elliptic_data_userspace_io.o dsp/elliptic/io_modules/userspace/elliptic_data_userspace_ctrl.o 
+q6_dlkm-y := dsp/msm-audio-event-notify.o dsp/audio_calibration.o dsp/audio_cal_utils.o dsp/q6adm.o dsp/q6afe.o dsp/q6asm.o dsp/q6audio-v2.o dsp/q6voice.o dsp/q6core.o dsp/q6common.o dsp/rtac.o dsp/q6lsm.o dsp/adsp_err.o dsp/q6_init.o dsp/model_loader.o dsp/apr_elliptic.o dsp/elliptic/elliptic.o dsp/elliptic/elliptic_sysfs.o dsp/elliptic/elliptic_mixer_controls.o dsp/elliptic/io_modules/msm/elliptic_data_msm_io.o dsp/elliptic/io_modules/userspace/elliptic_data_userspace_io.o dsp/elliptic/io_modules/userspace/elliptic_data_userspace_ctrl.o
 CFLAGS_dsp/msm-audio-event-notify.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
 CFLAGS_dsp/audio_calibration.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
 CFLAGS_dsp/audio_cal_utils.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
@@ -134,10 +134,17 @@ native_dlkm-y := dsp/codecs/q6audio_v2.o dsp/codecs/q6audio_v2_aio.o dsp/codecs/
 obj-m += digital_cdc_rsc_mgr.o
 digital_cdc_rsc_mgr-y := dsp/digital-cdc-rsc-mgr.o
 
+obj-m += msm_audio_mem_dlkm.o
+msm_audio_mem_dlkm-y := dsp/msm_audio_ion.o
+
 ifeq ($(RENOIR_AUDIO_FOUNDATION),1)
 obj-m := pinctrl_wcd_dlkm.o pinctrl_lpi_dlkm.o swr_dlkm.o snd_event_dlkm.o q6_notifier_dlkm.o digital_cdc_rsc_mgr.o
 endif
 
 ifeq ($(RENOIR_AUDIO_TRANSPORT),1)
 obj-m := apr_dlkm.o adsp_loader_dlkm.o
+endif
+
+ifeq ($(RENOIR_AUDIO_MEMORY),1)
+obj-m := msm_audio_mem_dlkm.o
 endif

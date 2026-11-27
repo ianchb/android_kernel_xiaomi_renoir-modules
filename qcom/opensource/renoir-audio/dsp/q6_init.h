@@ -14,7 +14,6 @@ int voice_init(void);
 int audio_cal_init(void);
 int core_init(void);
 int rtac_init(void);
-int msm_audio_ion_init(void);
 #if IS_ENABLED(CONFIG_MSM_AVTIMER)
 int avtimer_init(void);
 #else
@@ -74,7 +73,6 @@ static inline void avtimer_exit(void)
 #ifdef CONFIG_MSM_CSPL
 void crus_sp_exit(void);
 #endif
-void msm_audio_ion_exit(void);
 void rtac_exit(void);
 void core_exit(void);
 void audio_cal_exit(void);

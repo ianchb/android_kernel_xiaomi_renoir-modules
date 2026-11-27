@@ -7,7 +7,7 @@
 #define _LINUX_MSM_AUDIO_ION_H
 #include <dsp/q6asm-v2.h>
 #include <sound/pcm.h>
-#include <linux/msm_ion.h>
+#include <linux/dma-buf.h>
 #include <linux/dma-mapping.h>
 
 enum {
@@ -19,11 +19,11 @@ int msm_audio_ion_alloc(struct dma_buf **dma_buf, size_t bufsz,
 			dma_addr_t *paddr, size_t *pa_len, void **vaddr);
 
 int msm_audio_ion_import(struct dma_buf **dma_buf, int fd,
-			unsigned long *ionflag, size_t bufsz,
+			size_t bufsz,
 			dma_addr_t *paddr, size_t *pa_len, void **vaddr);
 int msm_audio_ion_free(struct dma_buf *dma_buf);
 int msm_audio_ion_import_cma(struct dma_buf **dma_buf, int fd,
-			     unsigned long *ionflag, size_t bufsz,
+			     size_t bufsz,
 			     dma_addr_t *paddr, size_t *pa_len, void **vaddr);
 int msm_audio_ion_free_cma(struct dma_buf *dma_buf);
 int msm_audio_ion_mmap(struct audio_buffer *abuff, struct vm_area_struct *vma);

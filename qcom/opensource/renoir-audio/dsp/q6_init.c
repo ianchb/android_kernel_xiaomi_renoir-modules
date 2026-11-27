@@ -19,7 +19,6 @@ static int __init audio_q6_init(void)
 	q6lsm_init();
 	voice_init();
 	core_init();
-	msm_audio_ion_init();
 	audio_slimslave_init();
 	avtimer_init();
 #ifdef CONFIG_MSM_CSPL
@@ -48,7 +47,6 @@ static void __exit audio_q6_exit(void)
 #endif
 	avtimer_exit();
 	audio_slimslave_exit();
-	msm_audio_ion_exit();
 	core_exit();
 	voice_exit();
 	q6lsm_exit();

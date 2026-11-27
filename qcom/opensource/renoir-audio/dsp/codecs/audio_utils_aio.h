@@ -15,7 +15,7 @@
 #include <linux/debugfs.h>
 #include <linux/list.h>
 #include <linux/slab.h>
-#include <linux/msm_ion.h>
+#include <linux/dma-buf.h>
 #include <asm/ioctls.h>
 #include <linux/atomic.h>
 #include "q6audio_common.h"

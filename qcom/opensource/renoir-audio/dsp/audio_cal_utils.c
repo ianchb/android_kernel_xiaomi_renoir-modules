@@ -564,7 +564,7 @@ done:
 EXPORT_SYMBOL(cal_utils_get_only_cal_block);
 
 /**
- * cal_utils_get_only_cal_block
+ * cal_utils_match_buf_num
  *
  * @cal_block: pointer to cal block struct
  * @user_data: pointer to user data
@@ -618,14 +618,14 @@ static int cal_block_ion_alloc(struct cal_block_data *cal_block)
 	if (cal_block->cma_mem) {
 		ret = msm_audio_ion_import_cma(&cal_block->map_data.dma_buf,
 			cal_block->map_data.ion_map_handle,
-			NULL, 0,
+			0,
 			&cal_block->cal_data.paddr,
 			&cal_block->map_data.map_size,
 			&cal_block->cal_data.kvaddr);
 	} else {
 		ret = msm_audio_ion_import(&cal_block->map_data.dma_buf,
 			cal_block->map_data.ion_map_handle,
-			NULL, 0,
+			0,
 			&cal_block->cal_data.paddr,
 			&cal_block->map_data.map_size,
 			&cal_block->cal_data.kvaddr);
