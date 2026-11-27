@@ -7,6 +7,10 @@
 #include <linux/err.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/list.h>
+#include <linux/mutex.h>
+#include <linux/regulator/consumer.h>
+#include <linux/regulator/renoir-rpmh-access.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
@@ -161,6 +165,7 @@ struct rpmh_vreg;
 /**
  * struct rpmh_aggr_vreg - top level aggregated rpmh regulator resource data
  *		structure
+ * @access_entry:		Registered provider for guarded GDSC access
  * @dev:			Device pointer to the rpmh aggregated regulator
  *				device
  * @resource_name:		Name of rpmh regulator resource which is mapped
@@ -209,6 +214,7 @@ struct rpmh_vreg;
  *				request
  */
 struct rpmh_aggr_vreg {
+	struct list_head		access_entry;
 	struct device			*dev;
 	const char			*resource_name;
 	u32				addr;
@@ -260,6 +266,56 @@ struct rpmh_vreg {
 	struct rpmh_regulator_request	req;
 	int				mode_index;
 };
+
+static LIST_HEAD(rpmh_access_providers);
+static DEFINE_MUTEX(rpmh_access_lock);
+
+struct rpmh_aggr_vreg *rpmh_regulator_lock_supply(struct regulator *supply)
+{
+	void *data = regulator_get_drvdata(supply);
+	struct rpmh_aggr_vreg *aggr;
+	struct rpmh_vreg *vreg;
+	int i;
+
+	mutex_lock(&rpmh_access_lock);
+	list_for_each_entry(aggr, &rpmh_access_providers, access_entry) {
+		for (i = 0; i < aggr->vreg_count; i++) {
+			vreg = &aggr->vreg[i];
+			if (vreg != data)
+				continue;
+			mutex_lock(&aggr->lock);
+			mutex_unlock(&rpmh_access_lock);
+			/* ARC without an OFF level has no enable mask. */
+			if (!vreg->set_active ||
+			    (vreg->rdesc.ops->is_enabled &&
+			     !vreg->req.reg[RPMH_REGULATOR_REG_ENABLE])) {
+				mutex_unlock(&aggr->lock);
+				return ERR_PTR(-EIO);
+			}
+			return aggr;
+		}
+	}
+	mutex_unlock(&rpmh_access_lock);
+	return ERR_PTR(-EPROBE_DEFER);
+}
+EXPORT_SYMBOL_GPL(rpmh_regulator_lock_supply);
+
+void rpmh_regulator_unlock_supply(struct rpmh_aggr_vreg *guard)
+{
+	mutex_unlock(&guard->lock);
+}
+EXPORT_SYMBOL_GPL(rpmh_regulator_unlock_supply);
+
+static void rpmh_regulator_remove_access(void *data)
+{
+	struct rpmh_aggr_vreg *aggr = data;
+
+	mutex_lock(&rpmh_access_lock);
+	mutex_lock(&aggr->lock);
+	list_del(&aggr->access_entry);
+	mutex_unlock(&aggr->lock);
+	mutex_unlock(&rpmh_access_lock);
+}
 
 #define RPMH_REGULATOR_MODE_COUNT		5
 
@@ -1811,9 +1867,11 @@ static int rpmh_regulator_init_vreg(struct rpmh_vreg *vreg)
 	}
 
 	rc = devm_regulator_proxy_consumer_register(dev, vreg->of_node);
-	if (rc)
+	if (rc) {
 		vreg_err(vreg, "failed to register proxy consumer, rc=%d\n",
 			rc);
+		return rc;
+	}
 
 	vreg_debug(vreg, "successfully registered; set=%s\n",
 		vreg->set_active && vreg->set_sleep
@@ -1965,6 +2023,12 @@ static int rpmh_regulator_probe(struct platform_device *pdev)
 	}
 
 	rc = devm_of_platform_populate(&pdev->dev);
+	if (rc)
+		return rc;
+	mutex_lock(&rpmh_access_lock);
+	list_add_tail(&aggr_vreg->access_entry, &rpmh_access_providers);
+	mutex_unlock(&rpmh_access_lock);
+	rc = devm_add_action_or_reset(dev, rpmh_regulator_remove_access, aggr_vreg);
 	if (rc)
 		return rc;
 	platform_set_drvdata(pdev, aggr_vreg);

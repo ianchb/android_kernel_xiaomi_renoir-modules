@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+ccflags-y += -I$(RENOIR_REGULATOR_INCLUDE)
+ccflags-y += -DCONFIG_REGULATOR_PROXY_CONSUMER_MODULE=1
+obj-m += gdsc-renoir.o
+gdsc-renoir-y := gdsc-regulator.o
