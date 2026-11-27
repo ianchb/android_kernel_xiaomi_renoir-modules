@@ -1,0 +1,6 @@
+AOP protocol: pinned SM8350 2c0d4b8372fd7d9648f2ff140130387efe200b0f
+drivers/soc/qcom/peripheral-loader.c, pil_notify_aop(). The packet layout
+comes from include/linux/mailbox/qmp.h. Preserve fixed packet length and the
+original image/load_state message. Zero padding avoids exposing stack
+bytes. Request the actual DT mailbox with the original blocking timeout.
+Mailbox transport provider and PAS call timing are separate integration.

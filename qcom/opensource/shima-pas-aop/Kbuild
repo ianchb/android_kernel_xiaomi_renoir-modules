@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+RENOIR_VENDOR_INCLUDE ?= $(src)/../include
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+obj-m += qcom_shima_pas_aop.o
