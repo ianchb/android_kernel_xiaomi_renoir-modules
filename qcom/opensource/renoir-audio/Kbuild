@@ -137,3 +137,7 @@ digital_cdc_rsc_mgr-y := dsp/digital-cdc-rsc-mgr.o
 ifeq ($(RENOIR_AUDIO_FOUNDATION),1)
 obj-m := pinctrl_wcd_dlkm.o pinctrl_lpi_dlkm.o swr_dlkm.o snd_event_dlkm.o q6_notifier_dlkm.o digital_cdc_rsc_mgr.o
 endif
+
+ifeq ($(RENOIR_AUDIO_TRANSPORT),1)
+obj-m := apr_dlkm.o adsp_loader_dlkm.o
+endif

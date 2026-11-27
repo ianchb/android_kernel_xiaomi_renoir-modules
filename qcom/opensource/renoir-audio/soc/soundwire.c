@@ -219,7 +219,7 @@ EXPORT_SYMBOL(swr_port_response);
 /**
  * swr_remove_from_group - remove soundwire slave devices from group
  * @dev: pointer to the soundwire slave device
- * dev_num: device number of the soundwire slave device
+ * @dev_num: device number of the soundwire slave device
  *
  * Returns error code for failure and 0 for success
  */
@@ -253,6 +253,7 @@ EXPORT_SYMBOL(swr_remove_from_group);
  *                               data path
  * @dev: pointer to soundwire slave device
  * @dev_num: device number of the soundwire slave device
+ * @enable: whether to enable the data path
  *
  * Returns error code for failure and 0 for success
  */
@@ -294,6 +295,7 @@ EXPORT_SYMBOL(swr_slvdev_datapath_control);
  * @ch_mask: channels for each port that needs to be enabled
  * @ch_rate: rate at which each port/channels operate
  * @num_ch: number of channels for each port
+ * @port_type: use case type for each port
  *
  * soundwire slave device call swr_connect_port API to enable all/some of
  * its ports and corresponding channels and channel rate. This API will
@@ -380,6 +382,8 @@ EXPORT_SYMBOL(swr_connect_port);
  * @dev: pointer to soundwire slave device
  * @port_id: logical port id(s) of soundwire slave device
  * @num_port: number of slave device ports need to be disabled
+ * @ch_mask: channels for each port
+ * @port_type: use case type for each port
  *
  * soundwire slave device call swr_disconnect_port API to disable all/some of
  * its ports. This API will call master disconnect_port callback function to
@@ -558,7 +562,7 @@ EXPORT_SYMBOL(swr_read);
  * swr_bulk_write - write soundwire slave device registers
  * @dev: pointer to soundwire slave device
  * @dev_num: logical device num of soundwire slave device
- * @reg_addr: register address of soundwire slave device
+ * @reg: register address of soundwire slave device
  * @buf: contains value of register address
  * @len: indicates number of registers
  *

@@ -47,7 +47,7 @@ int apr_get_dest_id(char *dest)
 		return APR_DEST_MODEM;
 }
 
-void subsys_notif_register(char *client_name, int domain,
+int subsys_notif_register(char *client_name, int domain,
 			   struct notifier_block *nb)
 {
 	int ret;
@@ -56,6 +56,7 @@ void subsys_notif_register(char *client_name, int domain,
 	if (ret < 0)
 		pr_err("%s: Audio notifier register failed for domain %d ret = %d\n",
 			__func__, domain, ret);
+	return ret;
 }
 
 void subsys_notif_deregister(char *client_name)

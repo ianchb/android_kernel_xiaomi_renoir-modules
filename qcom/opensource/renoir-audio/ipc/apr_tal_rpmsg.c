@@ -39,15 +39,14 @@ int apr_tal_write(struct apr_svc_ch_dev *apr_ch, void *data,
 	unsigned long flags = 0;
 	struct rpmsg_device *rpdev = NULL;
 
-	if (!apr_ch || len > APR_MAX_BUF ||
-	    apr_ch->channel_state != APR_CH_CONNECTED)
+	if (!apr_ch || !data || len <= 0 || len > APR_MAX_BUF)
 		return -EINVAL;
 
 	spin_lock_irqsave(&apr_ch->w_lock, flags);
 	rpdev = apr_ch->handle;
-	if (!rpdev) {
+	if (!rpdev || apr_ch->channel_state != APR_CH_CONNECTED) {
 		spin_unlock_irqrestore(&apr_ch->w_lock, flags);
-		return -EINVAL;
+		return -ECONNRESET;
 	}
 
 	do {
@@ -124,7 +123,8 @@ EXPORT_SYMBOL(apr_tal_end_rx_rt);
 struct apr_svc_ch_dev *apr_tal_open(uint32_t clnt, uint32_t dest, uint32_t dl,
 				    apr_svc_cb_fn func, void *priv)
 {
-	int rc = 0;
+	long rc = 0;
+	unsigned long flags;
 	struct apr_svc_ch_dev *apr_ch = NULL;
 
 	if ((clnt != APR_CLIENT_AUDIO) || (dest >= APR_DEST_MAX) ||
@@ -135,9 +135,9 @@ struct apr_svc_ch_dev *apr_tal_open(uint32_t clnt, uint32_t dest, uint32_t dl,
 	}
 	apr_ch = &apr_svc_ch[dl][dest][clnt];
 	mutex_lock(&apr_ch->m_lock);
-	if (!apr_ch->handle) {
+	if (READ_ONCE(apr_ch->channel_state) != APR_CH_CONNECTED) {
 		rc = wait_event_timeout(apr_ch->wait,
-			(apr_ch->channel_state == APR_CH_CONNECTED), 5 * HZ);
+			(READ_ONCE(apr_ch->channel_state) == APR_CH_CONNECTED), 5 * HZ);
 
 		if (rc == 0) {
 			pr_err("%s: TIMEOUT for APR_CH_CONNECTED event\n",
@@ -145,12 +145,22 @@ struct apr_svc_ch_dev *apr_tal_open(uint32_t clnt, uint32_t dest, uint32_t dl,
 			rc = -ETIMEDOUT;
 			goto unlock;
 		}
+		rc = 0;
 	}
 
+	spin_lock_irqsave(&apr_ch->w_lock, flags);
+	if (apr_ch->channel_state != APR_CH_CONNECTED) {
+		spin_unlock_irqrestore(&apr_ch->w_lock, flags);
+		rc = -ECONNRESET;
+		goto unlock;
+	}
+	spin_unlock_irqrestore(&apr_ch->w_lock, flags);
 	pr_debug("%s: Channel connected, returning handle :%pK\n",
 			 __func__, apr_ch->handle);
+	spin_lock_irqsave(&apr_ch->r_lock, flags);
 	apr_ch->func = func;
 	apr_ch->priv = priv;
+	spin_unlock_irqrestore(&apr_ch->r_lock, flags);
 
 unlock:
 	mutex_unlock(&apr_ch->m_lock);
@@ -166,20 +176,17 @@ EXPORT_SYMBOL(apr_tal_open);
  */
 int apr_tal_close(struct apr_svc_ch_dev *apr_ch)
 {
-	int rc = 0;
+	unsigned long flags;
 
-	if (!apr_ch || !apr_ch->handle) {
-		rc = -EINVAL;
-		goto exit;
-	}
-
+	if (!apr_ch)
+		return -EINVAL;
 	mutex_lock(&apr_ch->m_lock);
+	spin_lock_irqsave(&apr_ch->r_lock, flags);
 	apr_ch->func = NULL;
 	apr_ch->priv = NULL;
+	spin_unlock_irqrestore(&apr_ch->r_lock, flags);
 	mutex_unlock(&apr_ch->m_lock);
-
-exit:
-	return rc;
+	return 0;
 }
 EXPORT_SYMBOL(apr_tal_close);
 
@@ -209,7 +216,8 @@ static int apr_tal_rpmsg_probe(struct rpmsg_device *rpdev)
 {
 	struct apr_svc_ch_dev *apr_ch = NULL;
 	int ret = 0;
-	const char* dest;
+	unsigned long flags;
+	const char *dest;
 
 	ret = of_property_read_string(rpdev->dev.parent->of_node,
 				   "mbox-names", &dest);
@@ -230,29 +238,34 @@ static int apr_tal_rpmsg_probe(struct rpmsg_device *rpdev)
 	if(strstr(dest, "adsp")) {
 		apr_ch =
 		&apr_svc_ch[APR_DL_SMD][APR_DEST_QDSP6][APR_CLIENT_AUDIO];
-		apr_ch->handle = rpdev;
-		apr_ch->channel_state = APR_CH_CONNECTED;
-		dev_set_drvdata(&rpdev->dev, apr_ch);
-		wake_up(&apr_ch->wait);
+
 	} else if(strstr(dest, "mpss")) {
 		apr_ch =
 		&apr_svc_ch[APR_DL_SMD][APR_DEST_MODEM][APR_CLIENT_AUDIO];
-		apr_ch->handle = rpdev;
-		apr_ch->channel_state = APR_CH_CONNECTED;
-		dev_set_drvdata(&rpdev->dev, apr_ch);
-		wake_up(&apr_ch->wait);
+
 	} else {
 		dev_err(&rpdev->dev, "%s, unsupported dest %s\n",
 			__func__, dest);
 		return -EINVAL;
 	}
 
-	return ret;
+	spin_lock_irqsave(&apr_ch->w_lock, flags);
+	if (apr_ch->handle) {
+		spin_unlock_irqrestore(&apr_ch->w_lock, flags);
+		return -EBUSY;
+	}
+	dev_set_drvdata(&rpdev->dev, apr_ch);
+	apr_ch->handle = rpdev;
+	WRITE_ONCE(apr_ch->channel_state, APR_CH_CONNECTED);
+	spin_unlock_irqrestore(&apr_ch->w_lock, flags);
+	wake_up(&apr_ch->wait);
+	return 0;
 }
 
 static void apr_tal_rpmsg_remove(struct rpmsg_device *rpdev)
 {
 	struct apr_svc_ch_dev *apr_ch = dev_get_drvdata(&rpdev->dev);
+	unsigned long flags;
 
 	if (!apr_ch) {
 		dev_err(&rpdev->dev, "%s: Invalid apr_ch\n", __func__);
@@ -261,8 +274,10 @@ static void apr_tal_rpmsg_remove(struct rpmsg_device *rpdev)
 
 	dev_info(&rpdev->dev, "%s: Channel[%s] state[Down]\n",
 		 __func__, rpdev->id.name);
+	spin_lock_irqsave(&apr_ch->w_lock, flags);
 	apr_ch->handle = NULL;
-	apr_ch->channel_state = APR_CH_DISCONNECTED;
+	WRITE_ONCE(apr_ch->channel_state, APR_CH_DISCONNECTED);
+	spin_unlock_irqrestore(&apr_ch->w_lock, flags);
 	dev_set_drvdata(&rpdev->dev, NULL);
 }
 
@@ -270,6 +285,8 @@ static const struct rpmsg_device_id apr_tal_rpmsg_match[] = {
 	{ "apr_audio_svc" },
 	{}
 };
+
+MODULE_DEVICE_TABLE(rpmsg, apr_tal_rpmsg_match);
 
 static struct rpmsg_driver apr_tal_rpmsg_driver = {
 	.probe = apr_tal_rpmsg_probe,
@@ -282,7 +299,7 @@ static struct rpmsg_driver apr_tal_rpmsg_driver = {
 };
 
 /**
- * apr_tal_int() - Registers rpmsg driver with rpmsg framework.
+ * apr_tal_init() - Registers rpmsg driver with rpmsg framework.
  *
  * Returns 0 on success and an appropriate error value on failure.
  */
@@ -291,7 +308,7 @@ int apr_tal_init(void)
 	int i, j, k;
 	int ret;
 
-	memset(apr_svc_ch, 0, sizeof(struct apr_svc_ch_dev));
+	memset(apr_svc_ch, 0, sizeof(apr_svc_ch));
 	for (i = 0; i < APR_DL_MAX; i++) {
 		for (j = 0; j < APR_DEST_MAX; j++) {
 			for (k = 0; k < APR_CLIENT_MAX; k++) {

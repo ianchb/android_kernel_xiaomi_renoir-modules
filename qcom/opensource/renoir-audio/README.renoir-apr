@@ -1,0 +1,28 @@
+Renoir legacy APR / native Android13-5.15 boundary
+
+APR/QDSP6V2 packets and the apr_audio_svc RPMSG service remain unchanged.
+The audio-notifier provider uses the lpass SSR domain and the real avs/audio
+PDR service. Remoteproc startup alone does not publish audio-service readiness.
+
+The APR controller and ADSP loader resolve qcom,adsp to the same external
+Shima PAS node. PAS does not auto-boot: the loader first resolves the board's
+adsp_variant fuse and adsp-fw-names/adsp-fw-bit-values, then selects the .mdt
+firmware using rproc_set_firmware. No legacy subsystem/PIL handle is cast to
+a native remoteproc object. Each successful rproc_boot vote is balanced only
+by its owner. The existing /sys/kernel/boot_adsp/{boot,ssr} ABI is retained.
+
+LPASS core-vote timeout recovery and APR transport timeout recovery queue the
+same native remoteproc crash-report path. Recovery is asynchronous; callers
+retain the original IO failure. This is a vendor-to-vendor APR interface,
+not an extension to the certified kernel's KMI.
+
+APR initializes clients/work/transport/sound events before notifier replay.
+Cleanup drains notifier and work callbacks before freeing consumers. The
+loader drains sysfs and queued boot work before releasing remoteproc/kobject
+references. The hardware registry is the independent mmhardware_sysfs module;
+there is no duplicate registry inside the Q6 module.
+
+Sources74/75 retain original attributed imports with one native companion
+for the whole APR/PAS/loader/LPASS interface group. Native transport and loader
+modules pass W=1, LTO, modpost, link and BTF against the fixed certified release.
+The full Q6/PCM/codec/DMA-BUF graph and device runtime are separate open gates.

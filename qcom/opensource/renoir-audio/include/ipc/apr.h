@@ -15,18 +15,14 @@ enum apr_subsys_state {
 	APR_SUBSYS_UNKNOWN,
 };
 
+struct rproc;
+
 struct apr_q6 {
-	void *pil;
+	struct rproc *rproc;
+	bool booted;
 	atomic_t q6_state;
 	atomic_t modem_state;
 	struct mutex lock;
-/*
- * ToDo - Multiple client support to be added.
- * And checking for state UNKNOWN currently.
- */
-	void (*state_notify_cb)(enum apr_subsys_state state,
-				void *client_handle);
-	void *client_handle;
 };
 
 struct apr_hdr {
@@ -163,6 +159,7 @@ struct apr_pkt_cfg {
 };
 
 int apr_load_adsp_image(void);
+int apr_request_adsp_restart(void);
 struct apr_client *apr_get_client(int dest_id, int client_id);
 int apr_wait_for_device_up(int dest_id);
 int apr_get_svc(const char *svc_name, int dest_id, int *client_id,
@@ -176,7 +173,7 @@ inline int apr_fill_hdr(void *handle, uint32_t *buf, uint16_t src_port,
 
 int apr_send_pkt(void *handle, uint32_t *buf);
 int apr_deregister(void *handle);
-void subsys_notif_register(char *client_name, int domain,
+int subsys_notif_register(char *client_name, int domain,
 			   struct notifier_block *nb);
 void subsys_notif_deregister(char *client_name);
 int apr_get_dest_id(char *dest);
@@ -194,6 +191,5 @@ const char *apr_get_lpass_subsys_name(void);
 uint16_t apr_get_reset_domain(uint16_t proc);
 int apr_start_rx_rt(void *handle);
 int apr_end_rx_rt(void *handle);
-void apr_register_adsp_state_cb(void *adsp_cb, void *client_handle);
 int apr_pkt_config(void *handle, struct apr_pkt_cfg *cfg);
 #endif

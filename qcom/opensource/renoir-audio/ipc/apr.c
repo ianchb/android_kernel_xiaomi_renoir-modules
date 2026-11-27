@@ -23,8 +23,7 @@
 #include <linux/ipc_logging.h>
 #include <linux/of_platform.h>
 #include <linux/ratelimit.h>
-#include <soc/qcom/boot_stats.h>
-#include <soc/qcom/subsystem_restart.h>
+#include <linux/remoteproc.h>
 #include <linux/qcom_scm.h>
 #include <soc/snd_event.h>
 #include <dsp/apr_audio-v2.h>
@@ -65,6 +64,9 @@ struct apr_private {
 	spinlock_t apr_lock;
 	bool is_initial_boot;
 	struct work_struct add_chld_dev_work;
+	bool notifier_registered;
+	bool tal_registered;
+	bool snd_registered;
 };
 
 static struct apr_private *apr_priv;
@@ -316,9 +318,7 @@ static void apr_add_child_devices(struct work_struct *work)
 static void apr_adsp_up(void)
 {
 	pr_info("%s: Q6 is Up\n", __func__);
-	place_marker("M - ADSP Ready");
 	apr_set_q6_state(APR_SUBSYS_LOADED);
-	/* register adsp hardware */
 #ifdef CONFIG_MMHARDWARE_DETECTION
 	register_kobj_under_mmsysfs(MM_HW_ADSP, MM_HARDWARE_SYSFS_ADSP_FOLDER);
 #endif
@@ -332,25 +332,19 @@ static void apr_adsp_up(void)
 
 int apr_load_adsp_image(void)
 {
-	int rc = 0;
+	int ret = 0;
 
 	mutex_lock(&q6.lock);
-	if (apr_get_q6_state() == APR_SUBSYS_UP) {
-		q6.pil = subsystem_get("adsp");
-		if (IS_ERR(q6.pil)) {
-			rc = PTR_ERR(q6.pil);
-			pr_err("APR: Unable to load q6 image, error:%d\n", rc);
-		} else {
-			apr_set_q6_state(APR_SUBSYS_LOADED);
-			pr_debug("APR: Image is loaded, stated\n");
-		}
-	} else if (apr_get_q6_state() == APR_SUBSYS_LOADED) {
-		pr_debug("APR: q6 image already loaded\n");
-	} else {
-		pr_debug("APR: cannot load state %d\n", apr_get_q6_state());
+	if (!q6.rproc)
+		ret = -ENODEV;
+	else if (!q6.booted) {
+		ret = rproc_boot(q6.rproc);
+		if (!ret)
+			q6.booted = true;
 	}
+	/* PDR, not a successful PIL boot, publishes APR service readiness. */
 	mutex_unlock(&q6.lock);
-	return rc;
+	return ret;
 }
 
 struct apr_client *apr_get_client(int dest_id, int client_id)
@@ -641,6 +635,8 @@ void apr_cb_func(void *buf, int len, void *priv)
 	uint32_t *ptr;
 
 	pr_debug("APR2: len = %d\n", len);
+	if (!buf || len < APR_HDR_SIZE)
+		return;
 	ptr = buf;
 	pr_debug("\n*****************\n");
 	for (i = 0; i < len/4; i++)
@@ -648,7 +644,7 @@ void apr_cb_func(void *buf, int len, void *priv)
 	pr_debug("\n");
 	pr_debug("\n*****************\n");
 
-	if (!buf || len <= APR_HDR_SIZE) {
+	if (!buf || len < APR_HDR_SIZE) {
 		pr_err("APR: Improper apr pkt received:%pK %d\n", buf, len);
 		return;
 	}
@@ -668,7 +664,7 @@ void apr_cb_func(void *buf, int len, void *priv)
 		return;
 	}
 
-	if (hdr->pkt_size < APR_HDR_SIZE) {
+	if (hdr->pkt_size < APR_HDR_SIZE || hdr->pkt_size > len) {
 		pr_err("APR: Wrong paket size\n");
 		return;
 	}
@@ -680,7 +676,7 @@ void apr_cb_func(void *buf, int len, void *priv)
 
 	msg_type = hdr->hdr_field;
 	msg_type = (msg_type >> 0x08) & 0x0003;
-	if (msg_type >= APR_MSG_TYPE_MAX && msg_type != APR_BASIC_RSP_RESULT) {
+	if (msg_type >= APR_MSG_TYPE_MAX) {
 		pr_err("APR: Wrong message type: %d\n", msg_type);
 		return;
 	}
@@ -832,16 +828,20 @@ static void apr_reset_deregister(struct work_struct *work)
 
 static void state_notify_cb(struct work_struct *work)
 {
-	if (q6.state_notify_cb)
-		q6.state_notify_cb(APR_SUBSYS_UNKNOWN, q6.client_handle);
+	if (q6.rproc && apr_get_q6_state() == APR_SUBSYS_LOADED)
+		rproc_report_crash(q6.rproc, RPROC_FATAL_ERROR);
 }
 
-void apr_register_adsp_state_cb(void *adsp_cb, void *client_handle)
+int apr_request_adsp_restart(void)
 {
-	q6.state_notify_cb = adsp_cb;
-	q6.client_handle = client_handle;
+	if (!q6.rproc)
+		return -ENODEV;
+	if (apr_get_q6_state() != APR_SUBSYS_LOADED)
+		return -ENOTCONN;
+	schedule_work(&apr_cb_work);
+	return 0;
 }
-EXPORT_SYMBOL(apr_register_adsp_state_cb);
+EXPORT_SYMBOL_GPL(apr_request_adsp_restart);
 
 /**
  * apr_start_rx_rt - Clients call to vote for thread
@@ -955,7 +955,6 @@ EXPORT_SYMBOL(apr_end_rx_rt);
 int apr_deregister(void *handle)
 {
 	struct apr_svc *svc = handle;
-	struct apr_client *clnt;
 	uint16_t dest_id;
 	uint16_t client_id;
 
@@ -972,7 +971,6 @@ int apr_deregister(void *handle)
 
 	dest_id = svc->dest_id;
 	client_id = svc->client_id;
-	clnt = &client[dest_id][client_id];
 
 	if (svc->svc_cnt > 0) {
 		if (svc->port_cnt)
@@ -1169,11 +1167,26 @@ static void apr_cleanup(void)
 {
 	int i, j, k;
 
+	if (apr_priv->notifier_registered)
+		subsys_notif_deregister(subsys_name);
+	cancel_work_sync(&apr_cb_work);
+	cancel_work_sync(&apr_priv->add_chld_dev_work);
 	of_platform_depopulate(apr_priv->dev);
-	subsys_notif_deregister(subsys_name);
+	if (apr_priv->tal_registered)
+		apr_tal_exit();
+	if (apr_priv->snd_registered)
+		snd_event_client_deregister(apr_priv->dev);
 	if (apr_reset_workqueue) {
-		flush_workqueue(apr_reset_workqueue);
 		destroy_workqueue(apr_reset_workqueue);
+		apr_reset_workqueue = NULL;
+	}
+	if (q6.booted) {
+		rproc_shutdown(q6.rproc);
+		q6.booted = false;
+	}
+	if (q6.rproc) {
+		rproc_put(q6.rproc);
+		q6.rproc = NULL;
 	}
 	mutex_destroy(&q6.lock);
 	for (i = 0; i < APR_DEST_MAX; i++) {
@@ -1183,25 +1196,63 @@ static void apr_cleanup(void)
 				mutex_destroy(&client[i][j].svc[k].m_lock);
 		}
 	}
+#ifdef CONFIG_IPC_LOGGING
+	if (apr_pkt_ctx) {
+		ipc_log_context_destroy(apr_pkt_ctx);
+		apr_pkt_ctx = NULL;
+	}
+#endif
 #ifdef CONFIG_DEBUG_FS
 	debugfs_remove(debugfs_apr_debug);
+	debugfs_apr_debug = NULL;
 #endif
+	apr_priv = NULL;
 }
 
 static int apr_probe(struct platform_device *pdev)
 {
-	int i, j, k, ret = 0;
+	u32 phandle;
+	int i, j, k, domain, ret;
+	struct notifier_block *nb;
 
-	init_waitqueue_head(&modem_wait);
-
+	if (apr_priv)
+		return -EBUSY;
+	ret = of_property_read_string(pdev->dev.of_node, "qcom,subsys-name",
+				      (const char **)&subsys_name);
+	if (ret)
+		return ret;
+	if (!strcmp(subsys_name, "apr_adsp")) {
+		domain = AUDIO_NOTIFIER_ADSP_DOMAIN;
+		nb = &adsp_service_nb;
+		ret = of_property_read_u32(pdev->dev.of_node, "qcom,adsp", &phandle);
+		if (ret)
+			return ret;
+		q6.rproc = rproc_get_by_phandle(phandle);
+		if (!q6.rproc)
+			return -EPROBE_DEFER;
+	} else if (!strcmp(subsys_name, "apr_modem")) {
+		domain = AUDIO_NOTIFIER_MODEM_DOMAIN;
+		nb = &modem_service_nb;
+	} else {
+		return -EINVAL;
+	}
 	apr_priv = devm_kzalloc(&pdev->dev, sizeof(*apr_priv), GFP_KERNEL);
-	if (!apr_priv)
+	if (!apr_priv) {
+		if (q6.rproc) {
+			rproc_put(q6.rproc);
+			q6.rproc = NULL;
+		}
 		return -ENOMEM;
-
+	}
 	apr_priv->dev = &pdev->dev;
 	spin_lock_init(&apr_priv->apr_lock);
+	apr_priv->is_initial_boot = true;
 	INIT_WORK(&apr_priv->add_chld_dev_work, apr_add_child_devices);
-
+	INIT_WORK(&apr_cb_work, state_notify_cb);
+	init_waitqueue_head(&modem_wait);
+	is_modem_up = false;
+	apr_send_pkt_count = 0;
+	memset(client, 0, sizeof(client));
 	for (i = 0; i < APR_DEST_MAX; i++)
 		for (j = 0; j < APR_CLIENT_MAX; j++) {
 			mutex_init(&client[i][j].m_lock);
@@ -1214,59 +1265,34 @@ static int apr_probe(struct platform_device *pdev)
 	mutex_init(&q6.lock);
 	apr_reset_workqueue = create_singlethread_workqueue("apr_driver");
 	if (!apr_reset_workqueue) {
-		apr_priv = NULL;
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto fail;
 	}
-
 #ifdef CONFIG_IPC_LOGGING
-	apr_pkt_ctx = ipc_log_context_create(APR_PKT_IPC_LOG_PAGE_CNT,
-						"apr", 0);
-	if (!apr_pkt_ctx)
-		pr_err("%s: Unable to create ipc log context\n", __func__);
-#endif  /* CONFIG_IPC_LOGGING */
-
-	spin_lock(&apr_priv->apr_lock);
-	apr_priv->is_initial_boot = true;
-	spin_unlock(&apr_priv->apr_lock);
-	ret = of_property_read_string(pdev->dev.of_node,
-				      "qcom,subsys-name",
-				      (const char **)(&subsys_name));
-	if (ret) {
-		pr_err("%s: missing subsys-name entry in dt node\n", __func__);
-		return -EINVAL;
-	}
-
-	if (!strcmp(subsys_name, "apr_adsp")) {
-		subsys_notif_register("apr_adsp",
-				       AUDIO_NOTIFIER_ADSP_DOMAIN,
-				       &adsp_service_nb);
-	} else if (!strcmp(subsys_name, "apr_modem")) {
-		subsys_notif_register("apr_modem",
-				       AUDIO_NOTIFIER_MODEM_DOMAIN,
-				       &modem_service_nb);
-	} else {
-		pr_err("%s: invalid subsys-name %s\n", __func__, subsys_name);
-		return -EINVAL;
-	}
-
-	apr_tal_init();
-
+	apr_pkt_ctx = ipc_log_context_create(APR_PKT_IPC_LOG_PAGE_CNT, "apr", 0);
+#endif
+	ret = apr_tal_init();
+	if (ret)
+		goto fail;
+	apr_priv->tal_registered = true;
 	ret = snd_event_client_register(&pdev->dev, &apr_ssr_ops, NULL);
-	if (ret) {
-		pr_err("%s: Registration with SND event fwk failed ret = %d\n",
-			__func__, ret);
-		ret = 0;
-	}
-	INIT_WORK(&apr_cb_work, state_notify_cb);
+	if (ret)
+		goto fail;
+	apr_priv->snd_registered = true;
+	/* Registration may replay UP immediately; all consumers are ready. */
+	ret = subsys_notif_register(subsys_name, domain, nb);
+	if (ret)
+		goto fail;
+	apr_priv->notifier_registered = true;
 	return apr_debug_init();
+fail:
+	apr_cleanup();
+	return ret;
 }
 
 static int apr_remove(struct platform_device *pdev)
 {
-	snd_event_client_deregister(&pdev->dev);
 	apr_cleanup();
-	apr_tal_exit();
-	apr_priv = NULL;
 	return 0;
 }
 

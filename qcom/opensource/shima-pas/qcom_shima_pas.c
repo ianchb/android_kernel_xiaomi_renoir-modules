@@ -240,7 +240,8 @@ static int shima_pas_probe(struct platform_device *pdev)
 	ret = devm_add_action_or_reset(dev, shima_pas_free, rproc);
 	if (ret)
 		return ret;
-	rproc->auto_boot = true;
+	/* The audio loader selects adsp/adsp2 from the board fuse first. */
+	rproc->auto_boot = false;
 	rproc_coredump_set_elf_info(rproc, ELFCLASS32, EM_NONE);
 	pas = rproc->priv;
 	pas->dev = dev;
