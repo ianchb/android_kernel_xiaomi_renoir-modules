@@ -1,0 +1,2 @@
+ccflags-y += -I$(src)/include
+obj-m += qpnp-power-on.o qcom-reboot-reason.o
