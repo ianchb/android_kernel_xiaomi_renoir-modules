@@ -1,0 +1,4 @@
+Sources: matching ACK dafddb0e137a34c9727071ffd3bb0af9b1ccb3c3 drivers/rpmsg/.
+C files and local headers are copied byte-for-byte. External Kbuild selects
+the real GLINK core and SMEM APIs. The remoteproc driver must connect the
+firmware edge and SSR lifecycle before the transport can operate.
