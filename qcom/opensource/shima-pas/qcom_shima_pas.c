@@ -16,6 +16,7 @@
 #include <linux/remoteproc/qcom_rproc_vendor.h>
 #include <linux/remoteproc/qcom_shima_pas_aop.h>
 #include <linux/remoteproc/qcom_shima_pas_resources.h>
+#include <linux/remoteproc/qcom_shima_pas_scm.h>
 
 
 struct shima_pas {
@@ -27,6 +28,7 @@ struct shima_pas {
 	struct qcom_sysmon *sysmon;
 	struct qcom_shima_pas_resources *resources;
 	struct qcom_shima_pas_aop *aop;
+	struct qcom_shima_pas_scm *scm;
 	void __iomem *memory;
 	phys_addr_t mem_phys;
 	phys_addr_t mem_reloc;
@@ -66,9 +68,18 @@ static int shima_pas_load(struct rproc *rproc, const struct firmware *fw)
 	ret = qcom_shima_pas_proxy_vote(pas->resources);
 	if (ret)
 		goto release_resources;
+	ret = qcom_shima_pas_scm_vote(pas->scm);
+	if (ret)
+		goto release_resources;
 	ret = qcom_mdt_load(pas->dev, fw, rproc->firmware, pas->pas_id,
 			   (void __force *)pas->memory, pas->mem_phys,
 			   pas->mem_size, &pas->mem_reloc);
+	err = qcom_shima_pas_scm_unvote(pas->scm);
+	if (err) {
+		dev_warn(pas->dev, "SCM bandwidth release after load: %d\n", err);
+		if (!ret)
+			ret = err;
+	}
 	if (ret)
 		goto release_resources;
 	qcom_pil_info_store("adsp", pas->mem_phys, pas->mem_size);
@@ -94,13 +105,25 @@ static int shima_pas_start(struct rproc *rproc)
 	int ret, err;
 
 	qcom_q6v5_prepare(&pas->q6v5);
-	ret = qcom_scm_pas_auth_and_reset(pas->pas_id);
+	ret = qcom_shima_pas_scm_vote(pas->scm);
 	if (ret)
 		goto unprepare_q6;
+	ret = qcom_scm_pas_auth_and_reset(pas->pas_id);
+	err = qcom_shima_pas_scm_unvote(pas->scm);
+	if (err)
+		dev_warn(pas->dev, "SCM bandwidth release after auth: %d\n", err);
+	if (ret)
+		goto unprepare_q6;
+	if (err) {
+		ret = err;
+		goto shutdown_pas;
+	}
 	ret = qcom_q6v5_wait_for_start(&pas->q6v5, msecs_to_jiffies(5000));
 	if (!ret)
 		return 0;
 	dev_err(pas->dev, "ADSP start timed out: %d\n", ret);
+
+shutdown_pas:
 	err = qcom_scm_pas_shutdown(pas->pas_id);
 	if (err)
 		dev_warn(pas->dev, "PAS shutdown after start failure: %d\n", err);
@@ -243,6 +266,9 @@ static int shima_pas_probe(struct platform_device *pdev)
 	ret = qcom_shima_pas_aop_get(dev, name, &pas->aop);
 	if (ret)
 		return ret;
+	ret = qcom_shima_pas_scm_get(dev, &pas->scm);
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to get SCM PAS path\n");
 	ret = qcom_q6v5_init(&pas->q6v5, pdev, rproc, smem_id,
 			     shima_pas_handover);
 	if (ret)

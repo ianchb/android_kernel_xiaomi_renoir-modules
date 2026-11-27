@@ -1,0 +1,2 @@
+obj-m += qcom_shima_pas_scm.o
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
