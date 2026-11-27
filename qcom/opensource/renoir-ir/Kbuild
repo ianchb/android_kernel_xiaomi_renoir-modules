@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += ir_spi.o
+ir_spi-y := ir-spi.o
