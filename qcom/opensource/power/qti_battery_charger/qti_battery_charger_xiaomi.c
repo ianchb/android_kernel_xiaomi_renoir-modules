@@ -11,16 +11,6 @@
 
 #include "qti_battery_charger.h"
 
-extern int battery_chg_write(struct battery_chg_dev *bcdev, void *data,
-			     int len);
-extern int write_property_id(struct battery_chg_dev *bcdev,
-			     struct psy_state *pst, u32 prop_id, u32 val);
-extern int read_property_id(struct battery_chg_dev *bcdev,
-			    struct psy_state *pst, u32 prop_id);
-extern int usb_psy_get_prop(struct power_supply *psy,
-			    enum power_supply_property prop,
-			    union power_supply_propval *pval);
-
 extern const char *const power_supply_usb_type_text[];
 
 static const char *const power_supply_usbc_text[] = {
@@ -40,7 +30,7 @@ static const char *const power_supply_usbc_text[] = {
 	(u32)((((u32)(x)&0xff000000) >> 24) | (((u32)(x)&0x00ff0000) >> 8) |   \
 	      (((u32)(x)&0x0000ff00) << 8) | (((u32)(x)&0x000000ff) << 24))
 
-int StringToHex(char *str, unsigned char *out, unsigned int *outlen)
+static int StringToHex(char *str, unsigned char *out, unsigned int *outlen)
 {
 	char *p = str;
 	char high = 0, low = 0;
@@ -80,7 +70,7 @@ static int write_ss_auth_prop_id(struct battery_chg_dev *bcdev,
 	memcpy(req_msg.data, buff, BATTERY_SS_AUTH_DATA_LEN * sizeof(u32));
 
 	pr_debug(
-		"psy: prop_id:%d size:%d data[0]:0x%x data[1]:0x%x data[2]:0x%x data[3]:0x%x\n",
+		"psy: prop_id:%d size:%zu data[0]:0x%x data[1]:0x%x data[2]:0x%x data[3]:0x%x\n",
 		req_msg.property_id, sizeof(req_msg), req_msg.data[0],
 		req_msg.data[1], req_msg.data[2], req_msg.data[3]);
 
@@ -116,7 +106,7 @@ static int write_verify_digest_prop_id(struct battery_chg_dev *bcdev,
 	req_msg.slave_fg = bcdev->slave_fg_verify_flag;
 	memcpy(req_msg.digest, buff, BATTERY_DIGEST_LEN);
 
-	pr_debug("psy: prop_id:%d size:%d\n", req_msg.property_id,
+	pr_debug("psy: prop_id:%d size:%zu\n", req_msg.property_id,
 		 sizeof(req_msg));
 
 	return battery_chg_write(bcdev, &req_msg, sizeof(req_msg));
@@ -160,7 +150,7 @@ static int write_wls_bin_prop_id(struct battery_chg_dev *bcdev,
 		memcpy(req_msg.wls_fw_bin, buff,
 		       total_length - serial_number * MAX_STR_LEN);
 
-	pr_debug("psy: prop_id:%d size:%d\n", req_msg.property_id,
+	pr_debug("psy: prop_id:%d size:%zu\n", req_msg.property_id,
 		 sizeof(req_msg));
 
 	return battery_chg_write(bcdev, &req_msg, sizeof(req_msg));
@@ -1314,7 +1304,7 @@ static ssize_t bt_transfer_start_store(struct class *c,
 {
 	struct battery_chg_dev *bcdev =
 		container_of(c, struct battery_chg_dev, battery_class);
-	int rc;
+	int rc = 0;
 	int val;
 
 	if (kstrtoint(buf, 10, &val))
@@ -1338,6 +1328,8 @@ static ssize_t bt_transfer_start_store(struct class *c,
 		break;
 	}
 
+	if (rc < 0)
+		return rc;
 	return count;
 }
 
@@ -2160,7 +2152,7 @@ static void usbpd_sha256_bitswap32(unsigned int *array, int len)
 	}
 }
 
-static void usbpd_request_vdm_cmd(struct battery_chg_dev *bcdev,
+static int usbpd_request_vdm_cmd(struct battery_chg_dev *bcdev,
 				  enum uvdm_state cmd, unsigned int *data)
 {
 	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
@@ -2219,6 +2211,7 @@ static void usbpd_request_vdm_cmd(struct battery_chg_dev *bcdev,
 					   prop_id, data);
 	} else
 		rc = write_property_id(bcdev, pst, prop_id, val);
+	return rc;
 }
 
 static ssize_t request_vdm_cmd_store(struct class *c,
@@ -2228,16 +2221,20 @@ static ssize_t request_vdm_cmd_store(struct class *c,
 	struct battery_chg_dev *bcdev =
 		container_of(c, struct battery_chg_dev, battery_class);
 	int cmd, ret;
-	unsigned char buffer[64];
-	unsigned char data[32];
-	int ccount;
+	char buffer[65], extra;
+	unsigned int data[8] = { 0 };
+	unsigned int ccount;
 
-	ret = sscanf(buf, "%d,%s\n", &cmd, buffer);
+	ret = sscanf(buf, "%d,%64s %c", &cmd, buffer, &extra);
+	if (ret != 2)
+		return -EINVAL;
 
 	pr_info("%s:buf:%s cmd:%d, buffer:%s\n", __func__, buf, cmd, buffer);
 
-	StringToHex(buffer, data, &ccount);
-	usbpd_request_vdm_cmd(bcdev, cmd, (unsigned int *)data);
+	StringToHex(buffer, (unsigned char *)data, &ccount);
+	ret = usbpd_request_vdm_cmd(bcdev, cmd, data);
+	if (ret < 0)
+		return ret;
 	return count;
 }
 
@@ -2297,7 +2294,7 @@ static ssize_t request_vdm_cmd_show(struct class *c,
 			bcdev->ss_auth_data[3]);
 		for (i = 0; i < USBPD_UVDM_SS_LEN; i++) {
 			memset(data, 0, sizeof(data));
-			snprintf(data, sizeof(data), "%08lx",
+			snprintf(data, sizeof(data), "%08x",
 				 bcdev->ss_auth_data[i]);
 			strlcat(str_buf, data, sizeof(str_buf));
 		}

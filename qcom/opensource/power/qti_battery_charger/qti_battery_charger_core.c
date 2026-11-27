@@ -536,6 +536,8 @@ static void battery_chg_fb_notifier_work(struct work_struct *work)
 
 	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
 			XM_PROP_FB_BLANK_STATE, bcdev->blank_state);
+	if (rc)
+		dev_err(bcdev->dev, "Screen state request failed: %d\n", rc);
 }
 
 static void handle_notification(struct battery_chg_dev *bcdev, void *data,
@@ -595,7 +597,7 @@ static int battery_chg_callback(void *priv, void *data, size_t len)
 
 	if (!bcdev->initialized) {
 		pr_debug("Driver initialization failed: Dropping glink callback message: state %d\n",
-			 bcdev->state);
+			 atomic_read(&bcdev->state));
 		return 0;
 	}
 
@@ -1115,7 +1117,7 @@ static int battery_psy_set_prop(struct power_supply *psy,
 		return -EINVAL;
 	}
 
-	return 0;
+	return rc;
 }
 
 static int battery_psy_prop_is_writeable(struct power_supply *psy,
@@ -1217,7 +1219,9 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 {
 	struct power_supply_config psy_cfg = {};
 	int rc;
+#if defined(CONFIG_BQ_FUEL_GAUGE)
 	struct power_supply *psy;
+#endif
 
 	psy_cfg.drv_data = bcdev;
 	psy_cfg.of_node = bcdev->dev->of_node;
@@ -1229,8 +1233,8 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 		pr_err("Failed to register battery power supply, rc=%d\n", rc);
 		return rc;
 	}
-	psy = bcdev->psy_list[PSY_TYPE_BATTERY].psy;
 #if defined(CONFIG_BQ_FUEL_GAUGE)
+	psy = bcdev->psy_list[PSY_TYPE_BATTERY].psy;
 	psy->tzd = thermal_zone_device_register(psy->desc->name,
 					0, 0, psy, &psy_tzd_ops, NULL, 0, 0);
 #endif
@@ -2071,9 +2075,6 @@ static int fb_notifier_callback(struct notifier_block *nb,
 	}
 	return NOTIFY_OK;
 }
-
-extern void generate_xm_charge_uvent(struct work_struct *work);
-extern void xm_charger_debug_info_print_work(struct work_struct *work);
 
 static int battery_chg_probe(struct platform_device *pdev)
 {

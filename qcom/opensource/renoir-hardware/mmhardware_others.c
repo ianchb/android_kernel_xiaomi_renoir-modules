@@ -16,19 +16,19 @@ static ssize_t mm_register_show(struct kobject *dev,
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n", mi->on_register);
+			return sprintf(buf, "%d\n", READ_ONCE(mi->on_register));
 			break;
 		case MM_HW_HAPTIC_2:
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n", mi->on_register);
+			return sprintf(buf, "%d\n", READ_ONCE(mi->on_register));
 			break;
 		case MM_HW_AS:
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n", mi->on_register);
+			return sprintf(buf, "%d\n", READ_ONCE(mi->on_register));
 			break;
 		default:
 			break;
@@ -107,12 +107,11 @@ int register_otherkobj_under_mmsysfs(enum hardware_id mm_id, const char *name)
 		a = mm_attrs[iter];
 		if (mm_id == mi->mm_id) {
 			find_id = 1;
-			if (mi->on_register) {
+			if (cmpxchg(&mi->on_register, 0, 1)) {
 				pr_info("%s: device(id:%d name:%s) has already registered\n", __func__, mi->mm_id, name);
 				ret = -4;
 				goto err;
 			}
-			mi->on_register = 1;
 			goto err;
 		} else continue;
 	}

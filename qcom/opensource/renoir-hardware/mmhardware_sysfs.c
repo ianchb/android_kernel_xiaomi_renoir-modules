@@ -15,61 +15,61 @@ static ssize_t mm_register_show(struct kobject *dev,
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n", mi->on_register);
+			return sprintf(buf, "%d\n", READ_ONCE(mi->on_register));
 			break;
 		case MM_HW_CODEC:
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n", mi->on_register);
+			return sprintf(buf, "%d\n", READ_ONCE(mi->on_register));
 			break;
 		case MM_HW_PA_1:
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n%d\n", mi->on_register, mi->on_calibration);
+			return sprintf(buf, "%d\n%d\n", READ_ONCE(mi->on_register), READ_ONCE(mi->on_calibration));
 			break;
 		case MM_HW_PA_2:
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n%d\n", mi->on_register, mi->on_calibration);
+			return sprintf(buf, "%d\n%d\n", READ_ONCE(mi->on_register), READ_ONCE(mi->on_calibration));
 			break;
 		case MM_HW_PA_3:
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n%d\n", mi->on_register, mi->on_calibration);
+			return sprintf(buf, "%d\n%d\n", READ_ONCE(mi->on_register), READ_ONCE(mi->on_calibration));
 			break;
 		case MM_HW_PA_4:
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n%d\n", mi->on_register, mi->on_calibration);
+			return sprintf(buf, "%d\n%d\n", READ_ONCE(mi->on_register), READ_ONCE(mi->on_calibration));
 			break;
 		case MM_HW_PA_5:
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n%d\n", mi->on_register, mi->on_calibration);
+			return sprintf(buf, "%d\n%d\n", READ_ONCE(mi->on_register), READ_ONCE(mi->on_calibration));
 			break;
 		case MM_HW_PA_6:
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n%d\n", mi->on_register, mi->on_calibration);
+			return sprintf(buf, "%d\n%d\n", READ_ONCE(mi->on_register), READ_ONCE(mi->on_calibration));
 			break;
 		case MM_HW_PA_7:
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n%d\n", mi->on_register, mi->on_calibration);
+			return sprintf(buf, "%d\n%d\n", READ_ONCE(mi->on_register), READ_ONCE(mi->on_calibration));
 			break;
 		case MM_HW_PA_8:
 			if (!mi->on_register) {
 				pr_info("%s: 0x%x is not registered\n", __func__, mi->mm_id);
 			}
-			return sprintf(buf, "%d\n%d\n", mi->on_register, mi->on_calibration);
+			return sprintf(buf, "%d\n%d\n", READ_ONCE(mi->on_register), READ_ONCE(mi->on_calibration));
 			break;
 		default:
 			break;
@@ -164,12 +164,11 @@ int register_kobj_under_mmsysfs(enum hardware_id mm_id, const char *name)
 		a = mm_attrs[iter];
 		if (mm_id == mi->mm_id) {
 			find_id = 1;
-			if (mi->on_register) {
+			if (cmpxchg(&mi->on_register, 0, 1)) {
 				pr_info("%s: device(id:%d name:%s) has already registered\n", __func__, mi->mm_id, name);
 				ret = -4;
 				goto err;
 			}
-			mi->on_register = 1;
 			goto err;
 		} else continue;
 	}
@@ -208,28 +207,28 @@ int on_calibration_under_mmsysfs(enum hardware_id mm_id, const char *name)
 			find_id = 1;
 			switch (mm_id) {
 				case MM_HW_PA_1:
-					mi->on_calibration = 1;
+					WRITE_ONCE(mi->on_calibration, 1);
 					break;
 				case MM_HW_PA_2:
-					mi->on_calibration = 1;
+					WRITE_ONCE(mi->on_calibration, 1);
 					break;
 				case MM_HW_PA_3:
-					mi->on_calibration = 1;
+					WRITE_ONCE(mi->on_calibration, 1);
 					break;
 				case MM_HW_PA_4:
-					mi->on_calibration = 1;
+					WRITE_ONCE(mi->on_calibration, 1);
 					break;
 				case MM_HW_PA_5:
-					mi->on_calibration = 1;
+					WRITE_ONCE(mi->on_calibration, 1);
 					break;
 				case MM_HW_PA_6:
-					mi->on_calibration = 1;
+					WRITE_ONCE(mi->on_calibration, 1);
 					break;
 				case MM_HW_PA_7:
-					mi->on_calibration = 1;
+					WRITE_ONCE(mi->on_calibration, 1);
 					break;
 				case MM_HW_PA_8:
-					mi->on_calibration = 1;
+					WRITE_ONCE(mi->on_calibration, 1);
 					break;
 				default:
 					break;

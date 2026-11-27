@@ -506,3 +506,16 @@ struct battery_chg_dev {
 	/* To track the driver initialization status */
 	bool				initialized;
 };
+
+int battery_chg_write(struct battery_chg_dev *bcdev, void *data,
+			     int len);
+int write_property_id(struct battery_chg_dev *bcdev,
+			     struct psy_state *pst, u32 prop_id, u32 val);
+int read_property_id(struct battery_chg_dev *bcdev,
+			    struct psy_state *pst, u32 prop_id);
+int usb_psy_get_prop(struct power_supply *psy,
+			    enum power_supply_property prop,
+			    union power_supply_propval *pval);
+
+void generate_xm_charge_uvent(struct work_struct *work);
+void xm_charger_debug_info_print_work(struct work_struct *work);

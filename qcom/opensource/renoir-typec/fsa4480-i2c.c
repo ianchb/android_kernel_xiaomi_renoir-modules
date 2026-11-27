@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
- */
+/* Copyright (c) 2018-2020, The Linux Foundation. All rights reserved. */
 
+#include <linux/delay.h>
+#include <linux/i2c.h>
+#include <linux/iio/consumer.h>
 #include <linux/kernel.h>
+#include <linux/mmhardware_others.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/power_supply.h>
 #include <linux/regmap.h>
-#include <linux/i2c.h>
-#include <linux/mutex.h>
+#include <linux/soc/qcom/fsa4480-i2c.h>
+#include <linux/srcu.h>
 #include <linux/usb/typec.h>
 #include <linux/usb/ucsi_glink.h>
-#include <linux/soc/qcom/fsa4480-i2c.h>
-#include <linux/iio/consumer.h>
-#include <linux/mmhardware_others.h>
 
-#define FSA4480_I2C_NAME	"fsa4480-driver"
-
+#define FSA4480_I2C_NAME "fsa4480-driver"
 #define FSA4480_SWITCH_SETTINGS 0x04
 #define FSA4480_SWITCH_CONTROL  0x05
 #define FSA4480_SWITCH_STATUS1  0x07
@@ -40,9 +40,13 @@ struct fsa4480_priv {
 	struct work_struct usbc_analog_work;
 	struct blocking_notifier_head fsa4480_notifier;
 	struct mutex notification_lock;
-	u32 use_powersupply;
-	int switch_control;
+	struct mutex switch_lock;
+	bool use_powersupply;
+	bool ready;
+	u32 switch_control;
 };
+
+DEFINE_STATIC_SRCU(fsa4480_srcu);
 
 struct fsa4480_reg_val {
 	u16 reg;
@@ -68,502 +72,314 @@ static const struct fsa4480_reg_val fsa_reg_i2c_defaults[] = {
 	{FSA4480_SWITCH_SETTINGS, 0x98},
 };
 
-static void fsa4480_usbc_update_settings(struct fsa4480_priv *fsa_priv,
-		u32 switch_control, u32 switch_enable)
+/* Caller holds switch_lock, including across the required switch delay. */
+static int fsa4480_usbc_update_settings(struct fsa4480_priv *fsa_priv,
+				      u32 switch_control, u32 switch_enable)
 {
 	u32 prev_control, prev_enable;
+	int ret;
 
-	if (!fsa_priv->regmap) {
-		dev_err(fsa_priv->dev, "%s: regmap invalid\n", __func__);
-		return;
-	}
+	ret = regmap_read(fsa_priv->regmap, FSA4480_SWITCH_CONTROL, &prev_control);
+	if (ret)
+		return ret;
+	ret = regmap_read(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, &prev_enable);
+	if (ret)
+		return ret;
+	if (prev_control == switch_control && prev_enable == switch_enable)
+		return 0;
 
-	regmap_read(fsa_priv->regmap, FSA4480_SWITCH_CONTROL, &prev_control);
-	regmap_read(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, &prev_enable);
-
-	if (prev_control == switch_control && prev_enable == switch_enable) {
-		dev_dbg(fsa_priv->dev, "%s: settings unchanged\n", __func__);
-		return;
-	}
-
-	regmap_write(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, 0x80);
-	regmap_write(fsa_priv->regmap, FSA4480_SWITCH_CONTROL, switch_control);
-	/* FSA4480 chip hardware requirement */
+	ret = regmap_write(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, 0x80);
+	if (ret)
+		return ret;
+	ret = regmap_write(fsa_priv->regmap, FSA4480_SWITCH_CONTROL, switch_control);
+	if (ret)
+		return ret;
 	usleep_range(50, 55);
-	regmap_write(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, switch_enable);
+	return regmap_write(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, switch_enable);
 }
 
-static int fsa4480_usbc_event_changed_psupply(struct fsa4480_priv *fsa_priv,
-				      unsigned long evt, void *ptr)
+static int fsa4480_usbc_event_changed(struct notifier_block *nb,
+				    unsigned long event, void *data)
 {
-	struct device *dev = NULL;
+	struct fsa4480_priv *fsa = container_of(nb, struct fsa4480_priv, nb);
+	struct ucsi_glink_constat_info *info = data;
 
-	if (!fsa_priv)
-		return -EINVAL;
-
-	dev = fsa_priv->dev;
-	if (!dev)
-		return -EINVAL;
-	dev_dbg(dev, "%s: queueing usbc_analog_work\n",
-		__func__);
-	pm_stay_awake(fsa_priv->dev);
-	queue_work(system_freezable_wq, &fsa_priv->usbc_analog_work);
-
-	return 0;
+	if (!fsa->use_powersupply) {
+		if (!info)
+			return NOTIFY_DONE;
+		if (info->acc != TYPEC_ACCESSORY_AUDIO && info->acc != TYPEC_ACCESSORY_NONE)
+			return NOTIFY_DONE;
+		if (atomic_xchg(&fsa->usbc_mode, info->acc) == info->acc)
+			return NOTIFY_OK;
+	}
+	pm_stay_awake(fsa->dev);
+	queue_work(system_freezable_wq, &fsa->usbc_analog_work);
+	return NOTIFY_OK;
 }
 
-static int fsa4480_usbc_event_changed_ucsi(struct fsa4480_priv *fsa_priv,
-				      unsigned long evt, void *ptr)
+static int fsa4480_usbc_analog_setup_switches(struct fsa4480_priv *fsa)
 {
-	struct device *dev;
-	enum typec_accessory acc = ((struct ucsi_glink_constat_info *)ptr)->acc;
+	int mode, ret = 0;
 
-	if (!fsa_priv)
-		return -EINVAL;
-
-	dev = fsa_priv->dev;
-	if (!dev)
-		return -EINVAL;
-
-	dev_dbg(dev, "%s: USB change event received, supply mode %d, usbc mode %ld, expected %d\n",
-			__func__, acc, fsa_priv->usbc_mode.counter,
-			TYPEC_ACCESSORY_AUDIO);
-
-	switch (acc) {
-	case TYPEC_ACCESSORY_AUDIO:
-	case TYPEC_ACCESSORY_NONE:
-		if (atomic_read(&(fsa_priv->usbc_mode)) == acc)
-			break; /* filter notifications received before */
-		atomic_set(&(fsa_priv->usbc_mode), acc);
-
-		dev_dbg(dev, "%s: queueing usbc_analog_work\n",
-			__func__);
-		pm_stay_awake(fsa_priv->dev);
-		queue_work(system_freezable_wq, &fsa_priv->usbc_analog_work);
-		break;
-	default:
-		break;
+	mutex_lock(&fsa->notification_lock);
+	if (fsa->use_powersupply) {
+		ret = iio_read_channel_processed(fsa->iio_ch, &mode);
+		if (ret < 0)
+			goto out;
+		atomic_set(&fsa->usbc_mode, mode);
+	} else {
+		mode = atomic_read(&fsa->usbc_mode);
 	}
 
-	return 0;
-}
-
-static int fsa4480_usbc_event_changed(struct notifier_block *nb_ptr,
-				      unsigned long evt, void *ptr)
-{
-	struct fsa4480_priv *fsa_priv =
-			container_of(nb_ptr, struct fsa4480_priv, nb);
-	struct device *dev;
-
-	if (!fsa_priv)
-		return -EINVAL;
-
-	dev = fsa_priv->dev;
-	if (!dev)
-		return -EINVAL;
-
-	if (fsa_priv->use_powersupply)
-		return fsa4480_usbc_event_changed_psupply(fsa_priv, evt, ptr);
-	else
-		return fsa4480_usbc_event_changed_ucsi(fsa_priv, evt, ptr);
-}
-
-static int fsa4480_usbc_analog_setup_switches_psupply(
-						struct fsa4480_priv *fsa_priv)
-{
-	int rc = 0;
-	union power_supply_propval mode;
-	struct device *dev;
-
-	if (!fsa_priv)
-		return -EINVAL;
-	dev = fsa_priv->dev;
-	if (!dev)
-		return -EINVAL;
-
-	rc = iio_read_channel_processed(fsa_priv->iio_ch, &mode.intval);
-
-	mutex_lock(&fsa_priv->notification_lock);
-	/* get latest mode again within locked context */
-	if (rc < 0) {
-		dev_err(dev, "%s: Unable to read USB TYPEC_MODE: %d\n",
-			__func__, rc);
-		goto done;
+	if (mode == TYPEC_ACCESSORY_AUDIO) {
+		mutex_lock(&fsa->switch_lock);
+		ret = fsa4480_usbc_update_settings(fsa, 0x00, 0x9F);
+		mutex_unlock(&fsa->switch_lock);
+		if (!ret)
+			blocking_notifier_call_chain(&fsa->fsa4480_notifier, mode, NULL);
+	} else if (mode == TYPEC_ACCESSORY_NONE) {
+		/* The audio consumer disconnects before the physical switch opens. */
+		blocking_notifier_call_chain(&fsa->fsa4480_notifier, mode, NULL);
+		mutex_lock(&fsa->switch_lock);
+		ret = fsa4480_usbc_update_settings(fsa, 0x18, 0x98);
+		mutex_unlock(&fsa->switch_lock);
 	}
+out:
+	mutex_unlock(&fsa->notification_lock);
+	return ret;
+}
 
-	dev_dbg(dev, "%s: setting GPIOs active = %d rcvd intval 0x%X\n",
-		__func__, mode.intval != TYPEC_ACCESSORY_NONE, mode.intval);
-	atomic_set(&(fsa_priv->usbc_mode), mode.intval);
+/* SRCU permits audio notifier callbacks to call the switch API recursively. */
+static struct fsa4480_priv *fsa4480_get(struct device_node *node,
+				    struct i2c_client **client, int *index)
+{
+	struct fsa4480_priv *fsa;
 
-	switch (mode.intval) {
-	/* add all modes FSA should notify for in here */
-	case TYPEC_ACCESSORY_AUDIO:
-		/* activate switches */
-		fsa4480_usbc_update_settings(fsa_priv, 0x00, 0x9F);
-
-		/* notify call chain on event */
-		blocking_notifier_call_chain(&fsa_priv->fsa4480_notifier,
-		mode.intval, NULL);
-		break;
-	case TYPEC_ACCESSORY_NONE:
-		/* notify call chain on event */
-		blocking_notifier_call_chain(&fsa_priv->fsa4480_notifier,
-				TYPEC_ACCESSORY_NONE, NULL);
-
-		/* deactivate switches */
-		fsa4480_usbc_update_settings(fsa_priv, 0x18, 0x98);
-		break;
-	default:
-		/* ignore other usb connection modes */
-		break;
+	*client = of_find_i2c_device_by_node(node);
+	if (!*client)
+		return ERR_PTR(-EPROBE_DEFER);
+	*index = srcu_read_lock(&fsa4480_srcu);
+	fsa = i2c_get_clientdata(*client);
+	if (!fsa || !smp_load_acquire(&fsa->ready)) {
+		srcu_read_unlock(&fsa4480_srcu, *index);
+		put_device(&(*client)->dev);
+		return ERR_PTR(-EPROBE_DEFER);
 	}
-
-done:
-	mutex_unlock(&fsa_priv->notification_lock);
-	return rc;
+	return fsa;
 }
 
-static int fsa4480_usbc_analog_setup_switches_ucsi(
-						struct fsa4480_priv *fsa_priv)
+static void fsa4480_put(struct i2c_client *client, int index)
 {
-	int rc = 0;
-	int mode;
-	struct device *dev;
+	srcu_read_unlock(&fsa4480_srcu, index);
+	put_device(&client->dev);
+}
 
-	if (!fsa_priv)
-		return -EINVAL;
-	dev = fsa_priv->dev;
-	if (!dev)
-		return -EINVAL;
+int fsa4480_reg_notifier(struct notifier_block *nb, struct device_node *node)
+{
+	struct i2c_client *client;
+	struct fsa4480_priv *fsa;
+	int index, ret;
 
-	mutex_lock(&fsa_priv->notification_lock);
-	/* get latest mode again within locked context */
-	mode = atomic_read(&(fsa_priv->usbc_mode));
-
-	dev_dbg(dev, "%s: setting GPIOs active = %d\n",
-		__func__, mode != TYPEC_ACCESSORY_NONE);
-
-	switch (mode) {
-	/* add all modes FSA should notify for in here */
-	case TYPEC_ACCESSORY_AUDIO:
-		/* activate switches */
-		fsa4480_usbc_update_settings(fsa_priv, 0x00, 0x9F);
-
-		/* notify call chain on event */
-		blocking_notifier_call_chain(&fsa_priv->fsa4480_notifier,
-					     mode, NULL);
-		break;
-	case TYPEC_ACCESSORY_NONE:
-		/* notify call chain on event */
-		blocking_notifier_call_chain(&fsa_priv->fsa4480_notifier,
-				TYPEC_ACCESSORY_NONE, NULL);
-
-		/* deactivate switches */
-		fsa4480_usbc_update_settings(fsa_priv, 0x18, 0x98);
-		break;
-	default:
-		/* ignore other usb connection modes */
-		break;
+	fsa = fsa4480_get(node, &client, &index);
+	if (IS_ERR(fsa))
+		return PTR_ERR(fsa);
+	ret = blocking_notifier_chain_register(&fsa->fsa4480_notifier, nb);
+	if (ret)
+		goto out;
+	ret = fsa4480_usbc_analog_setup_switches(fsa);
+	if (!ret) {
+		mutex_lock(&fsa->switch_lock);
+		ret = regmap_update_bits(fsa->regmap, FSA4480_SWITCH_CONTROL, 0x07,
+					 fsa->switch_control);
+		mutex_unlock(&fsa->switch_lock);
 	}
-
-	mutex_unlock(&fsa_priv->notification_lock);
-	return rc;
-}
-
-static int fsa4480_usbc_analog_setup_switches(struct fsa4480_priv *fsa_priv)
-{
-	if (fsa_priv->use_powersupply)
-		return fsa4480_usbc_analog_setup_switches_psupply(fsa_priv);
-	else
-		return fsa4480_usbc_analog_setup_switches_ucsi(fsa_priv);
-}
-
-/*
- * fsa4480_reg_notifier - register notifier block with fsa driver
- *
- * @nb - notifier block of fsa4480
- * @node - phandle node to fsa4480 device
- *
- * Returns 0 on success, or error code
- */
-int fsa4480_reg_notifier(struct notifier_block *nb,
-			 struct device_node *node)
-{
-	int rc = 0;
-	struct i2c_client *client = of_find_i2c_device_by_node(node);
-	struct fsa4480_priv *fsa_priv;
-
-	if (!client)
-		return -EINVAL;
-
-	fsa_priv = (struct fsa4480_priv *)i2c_get_clientdata(client);
-	if (!fsa_priv)
-		return -EINVAL;
-
-	rc = blocking_notifier_chain_register
-				(&fsa_priv->fsa4480_notifier, nb);
-	if (rc)
-		return rc;
-
-	/*
-	 * as part of the init sequence check if there is a connected
-	 * USB C analog adapter
-	 */
-	dev_dbg(fsa_priv->dev, "%s: verify if USB adapter is already inserted\n",
-		__func__);
-	rc = fsa4480_usbc_analog_setup_switches(fsa_priv);
-	regmap_update_bits(fsa_priv->regmap, FSA4480_SWITCH_CONTROL, 0x07,
-			   fsa_priv->switch_control);
-	return rc;
+	if (ret)
+		blocking_notifier_chain_unregister(&fsa->fsa4480_notifier, nb);
+out:
+	fsa4480_put(client, index);
+	return ret;
 }
 EXPORT_SYMBOL(fsa4480_reg_notifier);
 
-/*
- * fsa4480_unreg_notifier - unregister notifier block with fsa driver
- *
- * @nb - notifier block of fsa4480
- * @node - phandle node to fsa4480 device
- *
- * Returns 0 on pass, or error code
- */
-int fsa4480_unreg_notifier(struct notifier_block *nb,
-			     struct device_node *node)
+int fsa4480_unreg_notifier(struct notifier_block *nb, struct device_node *node)
 {
-	int rc = 0;
-	struct i2c_client *client = of_find_i2c_device_by_node(node);
-	struct fsa4480_priv *fsa_priv;
+	struct i2c_client *client;
+	struct fsa4480_priv *fsa;
+	int index, ret, switch_ret;
 
-	if (!client)
-		return -EINVAL;
-
-	fsa_priv = (struct fsa4480_priv *)i2c_get_clientdata(client);
-	if (!fsa_priv)
-		return -EINVAL;
-
-	mutex_lock(&fsa_priv->notification_lock);
-
-	fsa4480_usbc_update_settings(fsa_priv, 0x18, 0x98);
-	rc = blocking_notifier_chain_unregister
-				(&fsa_priv->fsa4480_notifier, nb);
-	mutex_unlock(&fsa_priv->notification_lock);
-
-	return rc;
+	fsa = fsa4480_get(node, &client, &index);
+	if (IS_ERR(fsa))
+		return PTR_ERR(fsa);
+	mutex_lock(&fsa->notification_lock);
+	ret = blocking_notifier_chain_unregister(&fsa->fsa4480_notifier, nb);
+	mutex_lock(&fsa->switch_lock);
+	switch_ret = fsa4480_usbc_update_settings(fsa, 0x18, 0x98);
+	mutex_unlock(&fsa->switch_lock);
+	mutex_unlock(&fsa->notification_lock);
+	fsa4480_put(client, index);
+	return ret ? ret : switch_ret;
 }
 EXPORT_SYMBOL(fsa4480_unreg_notifier);
 
-static int fsa4480_validate_display_port_settings(struct fsa4480_priv *fsa_priv)
+static int fsa4480_validate_display_port_settings(struct fsa4480_priv *fsa)
 {
-	u32 switch_status = 0;
+	u32 status;
+	int ret = regmap_read(fsa->regmap, FSA4480_SWITCH_STATUS1, &status);
 
-	regmap_read(fsa_priv->regmap, FSA4480_SWITCH_STATUS1, &switch_status);
-
-	if ((switch_status != 0x23) && (switch_status != 0x1C)) {
-		pr_err("AUX SBU1/2 switch status is invalid = %u\n",
-				switch_status);
-		return -EIO;
-	}
-
-	return 0;
+	if (ret)
+		return ret;
+	return status == 0x23 || status == 0x1C ? 0 : -EIO;
 }
-/*
- * fsa4480_switch_event - configure FSA switch position based on event
- *
- * @node - phandle node to fsa4480 device
- * @event - fsa_function enum
- *
- * Returns int on whether the switch happened or not
- */
-int fsa4480_switch_event(struct device_node *node,
-			 enum fsa_function event)
+
+int fsa4480_switch_event(struct device_node *node, enum fsa_function event)
 {
-	struct i2c_client *client = of_find_i2c_device_by_node(node);
-	struct fsa4480_priv *fsa_priv;
+	struct i2c_client *client;
+	struct fsa4480_priv *fsa;
+	u32 control;
+	int index, ret = 0;
 
-	if (!client)
-		return -EINVAL;
-
-	fsa_priv = (struct fsa4480_priv *)i2c_get_clientdata(client);
-	if (!fsa_priv)
-		return -EINVAL;
-	if (!fsa_priv->regmap)
-		return -EINVAL;
-
+	fsa = fsa4480_get(node, &client, &index);
+	if (IS_ERR(fsa))
+		return PTR_ERR(fsa);
+	mutex_lock(&fsa->switch_lock);
 	switch (event) {
 	case FSA_MIC_GND_SWAP:
-		regmap_read(fsa_priv->regmap, FSA4480_SWITCH_CONTROL,
-				&fsa_priv->switch_control);
-		if ((fsa_priv->switch_control & 0x07) == 0x07)
-			fsa_priv->switch_control = 0x0;
-		else
-			fsa_priv->switch_control = 0x7;
-		fsa4480_usbc_update_settings(fsa_priv, fsa_priv->switch_control,
-					     0x9F);
+		ret = regmap_read(fsa->regmap, FSA4480_SWITCH_CONTROL, &control);
+		if (ret)
+			break;
+		control = (control & 0x07) == 0x07 ? 0x00 : 0x07;
+		ret = fsa4480_usbc_update_settings(fsa, control, 0x9F);
+		if (!ret)
+			fsa->switch_control = control;
 		break;
 	case FSA_USBC_ORIENTATION_CC1:
-		fsa4480_usbc_update_settings(fsa_priv, 0x18, 0xF8);
-		return fsa4480_validate_display_port_settings(fsa_priv);
 	case FSA_USBC_ORIENTATION_CC2:
-		fsa4480_usbc_update_settings(fsa_priv, 0x78, 0xF8);
-		return fsa4480_validate_display_port_settings(fsa_priv);
+		control = event == FSA_USBC_ORIENTATION_CC1 ? 0x18 : 0x78;
+		ret = fsa4480_usbc_update_settings(fsa, control, 0xF8);
+		if (!ret)
+			ret = fsa4480_validate_display_port_settings(fsa);
+		break;
 	case FSA_USBC_DISPLAYPORT_DISCONNECTED:
-		fsa4480_usbc_update_settings(fsa_priv, 0x18, 0x98);
+		ret = fsa4480_usbc_update_settings(fsa, 0x18, 0x98);
 		break;
 	default:
-		break;
+		ret = -EINVAL;
 	}
-
-	return 0;
+	mutex_unlock(&fsa->switch_lock);
+	fsa4480_put(client, index);
+	return ret;
 }
 EXPORT_SYMBOL(fsa4480_switch_event);
 
 static void fsa4480_usbc_analog_work_fn(struct work_struct *work)
 {
-	struct fsa4480_priv *fsa_priv =
-		container_of(work, struct fsa4480_priv, usbc_analog_work);
+	struct fsa4480_priv *fsa = container_of(work, struct fsa4480_priv, usbc_analog_work);
+	int ret = fsa4480_usbc_analog_setup_switches(fsa);
 
-	if (!fsa_priv) {
-		pr_err("%s: fsa container invalid\n", __func__);
-		return;
-	}
-	fsa4480_usbc_analog_setup_switches(fsa_priv);
-	pm_relax(fsa_priv->dev);
+	if (ret)
+		dev_err_ratelimited(fsa->dev, "Analog switch setup failed: %d\n", ret);
+	pm_relax(fsa->dev);
 }
 
-static void fsa4480_update_reg_defaults(struct regmap *regmap)
+static int fsa4480_update_reg_defaults(struct regmap *regmap)
 {
-	u8 i;
+	int i, ret;
 
-	for (i = 0; i < ARRAY_SIZE(fsa_reg_i2c_defaults); i++)
-		regmap_write(regmap, fsa_reg_i2c_defaults[i].reg,
+	for (i = 0; i < ARRAY_SIZE(fsa_reg_i2c_defaults); i++) {
+		ret = regmap_write(regmap, fsa_reg_i2c_defaults[i].reg,
 				   fsa_reg_i2c_defaults[i].val);
+		if (ret)
+			return ret;
+	}
+	return 0;
 }
 
-static int fsa4480_probe(struct i2c_client *i2c,
-			 const struct i2c_device_id *id)
+static int fsa4480_probe(struct i2c_client *i2c, const struct i2c_device_id *id)
 {
-	struct fsa4480_priv *fsa_priv;
+	struct fsa4480_priv *fsa;
 	u32 use_powersupply = 0;
-	int rc = 0;
+	int ret;
 
-	fsa_priv = devm_kzalloc(&i2c->dev, sizeof(*fsa_priv),
-				GFP_KERNEL);
-	if (!fsa_priv)
+	fsa = devm_kzalloc(&i2c->dev, sizeof(*fsa), GFP_KERNEL);
+	if (!fsa)
 		return -ENOMEM;
-
-	memset(fsa_priv, 0, sizeof(struct fsa4480_priv));
-	fsa_priv->dev = &i2c->dev;
-
-	fsa_priv->regmap = devm_regmap_init_i2c(i2c, &fsa4480_regmap_config);
-	if (IS_ERR_OR_NULL(fsa_priv->regmap)) {
-		dev_err(fsa_priv->dev, "%s: Failed to initialize regmap: %d\n",
-			__func__, rc);
-		if (!fsa_priv->regmap) {
-			rc = -EINVAL;
-			goto err_data;
+	fsa->dev = &i2c->dev;
+	mutex_init(&fsa->notification_lock);
+	mutex_init(&fsa->switch_lock);
+	atomic_set(&fsa->usbc_mode, TYPEC_ACCESSORY_NONE);
+	INIT_WORK(&fsa->usbc_analog_work, fsa4480_usbc_analog_work_fn);
+	BLOCKING_INIT_NOTIFIER_HEAD(&fsa->fsa4480_notifier);
+	fsa->nb.notifier_call = fsa4480_usbc_event_changed;
+	fsa->regmap = devm_regmap_init_i2c(i2c, &fsa4480_regmap_config);
+	if (IS_ERR(fsa->regmap))
+		return PTR_ERR(fsa->regmap);
+	ret = fsa4480_update_reg_defaults(fsa->regmap);
+	if (ret)
+		return ret;
+	of_property_read_u32(fsa->dev->of_node, "qcom,use-power-supply", &use_powersupply);
+	fsa->use_powersupply = !!use_powersupply;
+	if (fsa->use_powersupply) {
+		fsa->usb_psy = power_supply_get_by_name("usb");
+		if (!fsa->usb_psy)
+			return -EPROBE_DEFER;
+		fsa->iio_ch = devm_iio_channel_get(fsa->dev, "typec_mode");
+		if (IS_ERR(fsa->iio_ch)) {
+			ret = PTR_ERR(fsa->iio_ch);
+			goto put_supply;
 		}
-		rc = PTR_ERR(fsa_priv->regmap);
-		goto err_data;
-	}
-
-	fsa4480_update_reg_defaults(fsa_priv->regmap);
-
-	fsa_priv->nb.notifier_call = fsa4480_usbc_event_changed;
-	fsa_priv->nb.priority = 0;
-	rc = of_property_read_u32(fsa_priv->dev->of_node,
-			"qcom,use-power-supply", &use_powersupply);
-	if (rc || use_powersupply == 0) {
-		dev_dbg(fsa_priv->dev,
-			"%s: Looking up %s property failed or disabled\n",
-			__func__, "qcom,use-power-supply");
-
-		fsa_priv->use_powersupply = 0;
-		rc = register_ucsi_glink_notifier(&fsa_priv->nb);
-		if (rc) {
-			dev_err(fsa_priv->dev,
-			  "%s: ucsi glink notifier registration failed: %d\n",
-			  __func__, rc);
-			goto err_data;
-		}
+		ret = power_supply_reg_notifier(&fsa->nb);
 	} else {
-		fsa_priv->use_powersupply = 1;
-		fsa_priv->usb_psy = power_supply_get_by_name("usb");
-		if (!fsa_priv->usb_psy) {
-			rc = -EPROBE_DEFER;
-			dev_dbg(fsa_priv->dev,
-				"%s: could not get USB psy info: %d\n",
-				__func__, rc);
-			goto err_data;
-		}
-
-		fsa_priv->iio_ch = iio_channel_get(fsa_priv->dev, "typec_mode");
-		if (!fsa_priv->iio_ch) {
-			dev_err(fsa_priv->dev,
-				"%s: iio_channel_get failed for typec_mode\n",
-				__func__);
-			goto err_supply;
-		}
-		rc = power_supply_reg_notifier(&fsa_priv->nb);
-		if (rc) {
-			dev_err(fsa_priv->dev,
-				"%s: power supply reg failed: %d\n",
-			__func__, rc);
-			goto err_supply;
-		}
+		ret = register_ucsi_glink_notifier(&fsa->nb);
 	}
-
-	mutex_init(&fsa_priv->notification_lock);
-	i2c_set_clientdata(i2c, fsa_priv);
-
-	INIT_WORK(&fsa_priv->usbc_analog_work,
-		  fsa4480_usbc_analog_work_fn);
-
-	fsa_priv->fsa4480_notifier.rwsem =
-		(struct rw_semaphore)__RWSEM_INITIALIZER
-		((fsa_priv->fsa4480_notifier).rwsem);
-	fsa_priv->fsa4480_notifier.head = NULL;
-
+	if (ret)
+		goto put_supply;
+	i2c_set_clientdata(i2c, fsa);
+	smp_store_release(&fsa->ready, true);
+	if (fsa->use_powersupply) {
+		pm_stay_awake(fsa->dev);
+		queue_work(system_freezable_wq, &fsa->usbc_analog_work);
+	}
 #ifdef CONFIG_MMHARDWARE_OTHER_DETECTION
-	register_otherkobj_under_mmsysfs(MM_HW_AS, "audioswitch");
+	ret = register_otherkobj_under_mmsysfs(MM_HW_AS, "audioswitch");
+	if (ret)
+		dev_warn(fsa->dev, "Audio switch registry returned %d\n", ret);
 #endif
 	return 0;
-
-err_supply:
-	power_supply_put(fsa_priv->usb_psy);
-err_data:
-	devm_kfree(&i2c->dev, fsa_priv);
-	return rc;
+put_supply:
+	if (fsa->usb_psy)
+		power_supply_put(fsa->usb_psy);
+	return ret;
 }
 
 static int fsa4480_remove(struct i2c_client *i2c)
 {
-	struct fsa4480_priv *fsa_priv =
-			(struct fsa4480_priv *)i2c_get_clientdata(i2c);
+	struct fsa4480_priv *fsa = i2c_get_clientdata(i2c);
+	int ret;
 
-	if (!fsa_priv)
-		return -EINVAL;
-
-	if (fsa_priv->use_powersupply) {
-		/* deregister from PMI */
-		power_supply_unreg_notifier(&fsa_priv->nb);
-		power_supply_put(fsa_priv->usb_psy);
-	} else {
-		unregister_ucsi_glink_notifier(&fsa_priv->nb);
-	}
-	fsa4480_usbc_update_settings(fsa_priv, 0x18, 0x98);
-	cancel_work_sync(&fsa_priv->usbc_analog_work);
-	pm_relax(fsa_priv->dev);
-	mutex_destroy(&fsa_priv->notification_lock);
-	dev_set_drvdata(&i2c->dev, NULL);
-
+	smp_store_release(&fsa->ready, false);
+	i2c_set_clientdata(i2c, NULL);
+	if (fsa->use_powersupply)
+		power_supply_unreg_notifier(&fsa->nb);
+	else
+		unregister_ucsi_glink_notifier(&fsa->nb);
+	synchronize_srcu(&fsa4480_srcu);
+	cancel_work_sync(&fsa->usbc_analog_work);
+	mutex_lock(&fsa->switch_lock);
+	ret = fsa4480_usbc_update_settings(fsa, 0x18, 0x98);
+	mutex_unlock(&fsa->switch_lock);
+	if (ret)
+		dev_err(fsa->dev, "Restore safe switch state failed: %d\n", ret);
+	pm_relax(fsa->dev);
+	if (fsa->usb_psy)
+		power_supply_put(fsa->usb_psy);
 	return 0;
 }
 
 static const struct of_device_id fsa4480_i2c_dt_match[] = {
-	{
-		.compatible = "qcom,fsa4480-i2c",
-	},
-	{}
+	{ .compatible = "qcom,fsa4480-i2c" },
+	{},
 };
+MODULE_DEVICE_TABLE(of, fsa4480_i2c_dt_match);
 
 static struct i2c_driver fsa4480_i2c_driver = {
 	.driver = {
@@ -573,24 +389,6 @@ static struct i2c_driver fsa4480_i2c_driver = {
 	.probe = fsa4480_probe,
 	.remove = fsa4480_remove,
 };
-
-static int __init fsa4480_init(void)
-{
-	int rc;
-
-	rc = i2c_add_driver(&fsa4480_i2c_driver);
-	if (rc)
-		pr_err("fsa4480: Failed to register I2C driver: %d\n", rc);
-
-	return rc;
-}
-module_init(fsa4480_init);
-
-static void __exit fsa4480_exit(void)
-{
-	i2c_del_driver(&fsa4480_i2c_driver);
-}
-module_exit(fsa4480_exit);
-
+module_i2c_driver(fsa4480_i2c_driver);
 MODULE_DESCRIPTION("FSA4480 I2C driver");
 MODULE_LICENSE("GPL v2");

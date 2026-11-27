@@ -97,6 +97,7 @@ struct pmic_glink_dev {
 
 /**
  * struct pmic_glink_client - pmic_glink client device
+ * @callback_sem: Protects the client until active receive callbacks finish
  * @pgdev:	pmic_glink device for the client device
  * @name:	Client name
  * @id:		Unique id for client for communication
@@ -109,6 +110,7 @@ struct pmic_glink_dev {
  *		a subsystem restart (SSR) or a protection domain restart (PDR)
  */
 struct pmic_glink_client {
+	struct rw_semaphore callback_sem;
 	struct pmic_glink_dev	*pgdev;
 	const char		*name;
 	u32			id;
@@ -271,15 +273,16 @@ int pmic_glink_write(struct pmic_glink_client *client, void *data,
 
 	if (rc < 0)
 		pr_err("Failed to send data [%*ph] for client %s, rc=%d\n",
-			len, data, client->name, rc);
+			(int)min_t(size_t, len, 64), data, client->name, rc);
 
 	if (!rc && client->pgdev->log_enable) {
 		struct pmic_glink_hdr *hdr = data;
 
 		if (client->pgdev->log_filter == hdr->owner)
-			pr_info("Tx data: %*ph\n", len, data);
+			pr_info("Tx data: %*ph\n", (int)min_t(size_t, len, 64), data);
 		else if (client->pgdev->log_filter == 65535)
-			pr_info("[%u] Tx data: %*ph\n", hdr->owner, len, data);
+			pr_info("[%u] Tx data: %*ph\n", hdr->owner,
+				(int)min_t(size_t, len, 64), data);
 	}
 
 	return rc;
@@ -337,6 +340,7 @@ struct pmic_glink_client *pmic_glink_register_client(struct device *dev,
 	}
 
 	mutex_init(&client->lock);
+	init_rwsem(&client->callback_sem);
 	client->id = client_data->id;
 	client->msg_cb = client_data->msg_cb;
 	client->priv = client_data->priv;
@@ -392,6 +396,8 @@ int pmic_glink_unregister_client(struct pmic_glink_client *client)
 	idr_remove(&client->pgdev->client_idr, client->id);
 	mutex_unlock(&client->pgdev->client_lock);
 
+	down_write(&client->callback_sem);
+	up_write(&client->callback_sem);
 	pmic_glink_dbg(client->pgdev, "Unregistered client %s\n", client->name);
 	kfree(client->name);
 	kfree(client);
@@ -409,22 +415,26 @@ static void pmic_glink_rx_callback(struct pmic_glink_dev *pgdev,
 
 	mutex_lock(&pgdev->client_lock);
 	client = idr_find(&pgdev->client_idr, hdr->owner);
+	if (client)
+		down_read(&client->callback_sem);
 	mutex_unlock(&pgdev->client_lock);
 
-	if (!client || !client->msg_cb) {
+	if (!client) {
 		pr_err("No client present for %u\n", hdr->owner);
 		return;
 	}
 
 	if (pgdev->log_enable) {
 		if (pgdev->log_filter == hdr->owner)
-			pr_info("Rx data: %*ph\n", pbuf->len, pbuf->buf);
+			pr_info("Rx data: %*ph\n", (int)min_t(size_t, pbuf->len, 64), pbuf->buf);
 		else if (pgdev->log_filter == 65535)
-			pr_info("[%u] Rx data: %*ph\n", hdr->owner, pbuf->len,
+			pr_info("[%u] Rx data: %*ph\n", hdr->owner,
+				(int)min_t(size_t, pbuf->len, 64),
 				pbuf->buf);
 	}
 
 	client->msg_cb(client->priv, pbuf->buf, pbuf->len);
+	up_read(&client->callback_sem);
 }
 
 static void pmic_glink_rx_work(struct work_struct *work)
@@ -536,7 +546,7 @@ static void pmic_glink_add_debugfs(struct pmic_glink_dev *pgdev)
 
 	dir = debugfs_create_dir(dev_name(pgdev->dev), NULL);
 	if (IS_ERR(dir)) {
-		pr_err("Failed to create pmic_glink debugfs directory rc=%d\n",
+		pr_err("Failed to create pmic_glink debugfs directory rc=%ld\n",
 			PTR_ERR(dir));
 		return;
 	}

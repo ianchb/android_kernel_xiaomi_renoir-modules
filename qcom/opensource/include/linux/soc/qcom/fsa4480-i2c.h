@@ -5,6 +5,7 @@
 #ifndef FSA4480_I2C_H
 #define FSA4480_I2C_H
 
+#include <linux/errno.h>
 #include <linux/of.h>
 #include <linux/notifier.h>
 
@@ -16,7 +17,7 @@ enum fsa_function {
 	FSA_EVENT_MAX,
 };
 
-#ifdef CONFIG_QCOM_FSA4480_I2C
+#if IS_ENABLED(CONFIG_QCOM_FSA4480_I2C)
 int fsa4480_switch_event(struct device_node *node,
 			 enum fsa_function event);
 int fsa4480_reg_notifier(struct notifier_block *nb,
@@ -27,19 +28,19 @@ int fsa4480_unreg_notifier(struct notifier_block *nb,
 static inline int fsa4480_switch_event(struct device_node *node,
 				       enum fsa_function event)
 {
-	return 0;
+	return -ENODEV;
 }
 
 static inline int fsa4480_reg_notifier(struct notifier_block *nb,
 				       struct device_node *node)
 {
-	return 0;
+	return -ENODEV;
 }
 
 static inline int fsa4480_unreg_notifier(struct notifier_block *nb,
 					 struct device_node *node)
 {
-	return 0;
+	return -ENODEV;
 }
 #endif /* CONFIG_QCOM_FSA4480_I2C */
 
