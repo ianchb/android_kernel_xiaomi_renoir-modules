@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -DCONFIG_QCOM_IPCC_MODULE=1
+obj-m += qcom_ipcc.o
+qcom_ipcc-y := qcom_ipcc_core.o

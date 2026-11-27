@@ -1,0 +1,5 @@
+Source: certified matching ACK dafddb0e137a34c9727071ffd3bb0af9b1ccb3c3
+drivers/mailbox/qcom-ipcc.c, copied without source changes. The certified
+core has QCOM_IPCC unset and no corresponding System.map provider.
+The driver already matches the pinned Shima qcom,ipcc binding. Select it
+only in external Kbuild; keep certified Image and core configuration fixed.
