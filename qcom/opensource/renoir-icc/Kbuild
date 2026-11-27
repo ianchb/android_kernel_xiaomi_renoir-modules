@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -I$(src)/include
+ccflags-y += -DCONFIG_QCOM_RPMH_MODULE=1 -DCONFIG_QCOM_COMMAND_DB_MODULE=1
+ccflags-y += -DCONFIG_INTERCONNECT_QCOM_RPMH=1
+obj-m += icc-renoir-shima.o icc-bcm-voter.o
+icc-renoir-shima-y := shima.o icc-rpmh.o qnoc-qos.o
+icc-bcm-voter-y := bcm-voter.o
