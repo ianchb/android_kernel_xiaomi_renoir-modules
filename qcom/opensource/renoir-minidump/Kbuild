@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += renoir_minidump.o
+renoir_minidump-y := msm_minidump.o minidump_smem.o panic_log.o
+ccflags-y += -I$(src)/include -DCONFIG_QCOM_SMEM_MODULE=1 -DCONFIG_QCOM_SCM_MODULE=1
+ccflags-y += -DCONFIG_QCOM_MINIDUMP_MODULE=1 -DCONFIG_MINIDUMP_MAX_ENTRIES=16
