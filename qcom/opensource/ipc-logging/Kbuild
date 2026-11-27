@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+RENOIR_VENDOR_INCLUDE ?= $(src)/../include
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE) -DCONFIG_IPC_LOGGING=1
+obj-m += ipc_logging.o
+ipc_logging-y := ipc_logging_core.o ipc_logging_debug.o ipc_logging_module.o
