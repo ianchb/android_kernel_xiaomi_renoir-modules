@@ -1,0 +1,9 @@
+Source: pinned SM8350 2c0d4b8372fd7d9648f2ff140130387efe200b0f drivers/mailbox/msm_qmp.c.
+Selected by the actual Shima DT compatible qcom,qmp-mbox.
+Preserve hardware protocol and source-local headers, adapting only the
+shared QMP packet include and external Kbuild. Missing vendor interfaces
+must be resolved with real providers, without copying core layouts.
+
+Original arm64 ioremap and ioremap_nocache macro bodies are identical
+Device-nGnRE mappings. Adapt the two managed mappings to devm_ioremap.
+IPCC is a separately built real DT provider, not a certified built-in.
