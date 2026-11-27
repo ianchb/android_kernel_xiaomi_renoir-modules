@@ -3,6 +3,20 @@
  */
 
 #include <linux/init.h>
+#include "msm-dai-aif.h"
+
+static const struct msm_dai_aif msm_dai_aifs[] = {
+	{ "HDMI Playback", "HDMI" },
+	{ "HDMI MS Playback", "HDMI_MS" },
+	{ "Display Port Playback", "DISPLAY_PORT" },
+	{ "Display Port1 Playback", "DISPLAY_PORT1" },
+};
+
+static const char *msm_aif_name(const char *stream)
+{
+	return msm_dai_aif_lookup(msm_dai_aifs, ARRAY_SIZE(msm_dai_aifs), stream);
+}
+
 #include <linux/module.h>
 #include <linux/device.h>
 #include <linux/platform_device.h>
@@ -16,6 +30,8 @@
 #include <dsp/apr_audio-v2.h>
 #include <dsp/q6afe-v2.h>
 #include "msm-dai-q6-v2.h"
+
+
 
 #define HDMI_RX_CA_MAX 0x32
 
@@ -493,20 +509,20 @@ static int msm_dai_q6_hdmi_dai_probe(struct snd_soc_dai *dai)
 	memset(&intercon, 0, sizeof(intercon));
 	if (!rc) {
 		if (dai->driver->playback.stream_name &&
-			dai->driver->playback.aif_name) {
+			msm_aif_name(dai->driver->playback.stream_name)) {
 			dev_dbg(dai->dev, "%s add route for widget %s",
 				   __func__, dai->driver->playback.stream_name);
-			intercon.source = dai->driver->playback.aif_name;
+			intercon.source = msm_aif_name(dai->driver->playback.stream_name);
 			intercon.sink = dai->driver->playback.stream_name;
 			dev_dbg(dai->dev, "%s src %s sink %s\n",
 				   __func__, intercon.source, intercon.sink);
 			snd_soc_dapm_add_routes(dapm, &intercon, 1);
 		}
 		if (dai->driver->capture.stream_name &&
-		   dai->driver->capture.aif_name) {
+		   msm_aif_name(dai->driver->capture.stream_name)) {
 			dev_dbg(dai->dev, "%s add route for widget %s",
 				   __func__, dai->driver->capture.stream_name);
-			intercon.sink = dai->driver->capture.aif_name;
+			intercon.sink = msm_aif_name(dai->driver->capture.stream_name);
 			intercon.source = dai->driver->capture.stream_name;
 			dev_dbg(dai->dev, "%s src %s sink %s\n",
 				   __func__, intercon.source, intercon.sink);
@@ -545,7 +561,6 @@ static struct snd_soc_dai_ops msm_dai_q6_hdmi_ops = {
 static struct snd_soc_dai_driver msm_dai_q6_hdmi_hdmi_rx_dai = {
 	.playback = {
 		.stream_name = "HDMI Playback",
-		.aif_name = "HDMI",
 		.rates = SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_44100 |
 			 SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_88200 |
 			 SNDRV_PCM_RATE_96000 | SNDRV_PCM_RATE_176400 |
@@ -567,7 +582,6 @@ static struct snd_soc_dai_driver msm_dai_q6_hdmi_hdmi_rx_dai = {
 static struct snd_soc_dai_driver msm_dai_q6_hdmi_hdmi_ms_rx_dai = {
 	.playback = {
 		.stream_name = "HDMI MS Playback",
-		.aif_name = "HDMI_MS",
 		.rates = SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_44100 |
 			 SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_88200 |
 			 SNDRV_PCM_RATE_96000 | SNDRV_PCM_RATE_176400 |
@@ -590,7 +604,6 @@ static struct snd_soc_dai_driver msm_dai_q6_display_port_rx_dai[] = {
 	{
 		.playback = {
 			.stream_name = "Display Port Playback",
-			.aif_name = "DISPLAY_PORT",
 			.rates = SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_44100 |
 				 SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_88200 |
 				 SNDRV_PCM_RATE_96000 | SNDRV_PCM_RATE_176400 |
@@ -611,7 +624,6 @@ static struct snd_soc_dai_driver msm_dai_q6_display_port_rx_dai[] = {
 	{
 		.playback = {
 			.stream_name = "Display Port1 Playback",
-			.aif_name = "DISPLAY_PORT1",
 			.rates = SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_44100 |
 				 SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_88200 |
 				 SNDRV_PCM_RATE_96000 | SNDRV_PCM_RATE_176400 |

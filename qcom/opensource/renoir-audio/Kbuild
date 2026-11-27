@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Renoir APR/QDSP6V2 modules, linked together for a real vendor provider graph.
+# Codec/IIO leaves retain their independent Kbuild and compiler flag scope.
+ccflags-y += -I$(src)/include -I$(src)/include/uapi/audio -I$(src)/include/uapi
+ccflags-y += -I$(RENOIR_DT_INCLUDE)
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+ccflags-y += -include $(src)/config/lahainaautoconf.h
+ccflags-y += -Werror -DCONFIG_QCOM_RPROC_COMMON=1
+
+# soc
+obj-m += pinctrl_wcd_dlkm.o
+pinctrl_wcd_dlkm-y := soc/pinctrl-wcd.o
+obj-m += pinctrl_lpi_dlkm.o
+pinctrl_lpi_dlkm-y := soc/pinctrl-lpi.o
+obj-m += swr_dlkm.o
+swr_dlkm-y := soc/regmap-swr.o soc/soundwire.o
+obj-m += snd_event_dlkm.o
+snd_event_dlkm-y := soc/snd_event.o
+obj-m += swr_ctrl_dlkm.o
+swr_ctrl_dlkm-y := soc/swr-mstr-ctrl.o
+
+# ipc
+obj-m += apr_dlkm.o
+apr_dlkm-y := ipc/apr.o ipc/apr_v2.o ipc/apr_tal_rpmsg.o
+
+# dsp
+obj-m += q6_dlkm.o
+q6_dlkm-y := dsp/msm-audio-event-notify.o dsp/audio_calibration.o dsp/audio_cal_utils.o dsp/q6adm.o dsp/q6afe.o dsp/q6asm.o dsp/q6audio-v2.o dsp/q6voice.o dsp/q6core.o dsp/q6common.o dsp/rtac.o dsp/q6lsm.o dsp/adsp_err.o dsp/msm_audio_ion.o dsp/q6_init.o dsp/model_loader.o dsp/apr_elliptic.o dsp/elliptic/elliptic.o dsp/elliptic/elliptic_sysfs.o dsp/elliptic/elliptic_mixer_controls.o dsp/elliptic/io_modules/msm/elliptic_data_msm_io.o dsp/elliptic/io_modules/userspace/elliptic_data_userspace_io.o dsp/elliptic/io_modules/userspace/elliptic_data_userspace_ctrl.o 
+CFLAGS_dsp/msm-audio-event-notify.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/audio_calibration.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/audio_cal_utils.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/q6adm.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/q6afe.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/q6asm.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/q6audio-v2.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/q6voice.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/q6core.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/q6common.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/rtac.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/q6lsm.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/adsp_err.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/msm_audio_ion.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/q6_init.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/model_loader.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/apr_elliptic.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/elliptic/elliptic.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/elliptic/elliptic_sysfs.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/elliptic/elliptic_mixer_controls.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/elliptic/io_modules/msm/elliptic_data_msm_io.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/elliptic/io_modules/userspace/elliptic_data_userspace_io.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/elliptic/io_modules/userspace/elliptic_data_userspace_ctrl.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+CFLAGS_dsp/digital-cdc-rsc-mgr.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+obj-m += adsp_loader_dlkm.o
+adsp_loader_dlkm-y := dsp/adsp-loader.o
+CFLAGS_dsp/adsp-loader.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+obj-m += q6_notifier_dlkm.o
+q6_notifier_dlkm-y := dsp/audio_notifier.o
+CFLAGS_dsp/audio_notifier.o += -DCONFIG_SND_SOC_TFA9874_FOR_DAVI -DTFA_NON_DSP_SOLUTION
+
+# asoc
+obj-m += platform_dlkm.o
+platform_dlkm-y := asoc/msm-audio-effects-q6-v2.o asoc/msm-compress-q6-v2.o asoc/msm-dai-fe.o asoc/msm-dai-q6-hdmi-v2.o asoc/msm-dai-q6-v2.o asoc/msm-dai-stub-v2.o asoc/msm-lsm-client.o asoc/msm-pcm-afe-v2.o asoc/msm-pcm-dtmf-v2.o asoc/msm-pcm-hostless.o asoc/msm-pcm-host-voice-v2.o asoc/msm-pcm-loopback-v2.o asoc/msm-pcm-q6-noirq.o asoc/msm-pcm-q6-v2.o asoc/msm-pcm-routing-v2.o asoc/msm-pcm-voice-v2.o asoc/msm-pcm-voip-v2.o asoc/msm-transcode-loopback-q6-v2.o asoc/platform_init.o asoc/msm-pcm-routing-devdep.o asoc/msm-qti-pp-config.o
+CFLAGS_asoc/msm-audio-effects-q6-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-compress-q6-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-dai-fe.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-dai-q6-hdmi-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-dai-q6-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-dai-stub-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-lsm-client.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-pcm-afe-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-pcm-dtmf-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-pcm-hostless.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-pcm-host-voice-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-pcm-loopback-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-pcm-q6-noirq.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-pcm-q6-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-pcm-routing-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-pcm-voice-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-pcm-voip-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-transcode-loopback-q6-v2.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/platform_init.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-pcm-routing-devdep.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+CFLAGS_asoc/msm-qti-pp-config.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+obj-m += machine_dlkm.o
+machine_dlkm-y := asoc/lahaina.o
+CFLAGS_asoc/lahaina.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
+
+# asoc/codecs
+obj-m += wcd_core_dlkm.o
+wcd_core_dlkm-y := asoc/codecs/wcd9xxx-core-init.o asoc/codecs/msm-cdc-pinctrl.o asoc/codecs/msm-cdc-supply.o asoc/codecs/wcd-irq.o
+obj-m += wcd9xxx_dlkm.o
+wcd9xxx_dlkm-y := asoc/codecs/wcd-clsh.o asoc/codecs/wcdcal-hwdep.o asoc/codecs/wcd9xxx-soc-init.o asoc/codecs/audio-ext-clk-up.o
+obj-m += swr_dmic_dlkm.o
+swr_dmic_dlkm-y := asoc/codecs/swr-dmic.o
+obj-m += stub_dlkm.o
+stub_dlkm-y := asoc/codecs/msm_stub.o
+obj-m += mbhc_dlkm.o
+mbhc_dlkm-y := asoc/codecs/wcd-mbhc-v2.o asoc/codecs/wcd-mbhc-adc.o
+obj-m += swr_haptics_dlkm.o
+swr_haptics_dlkm-y := asoc/codecs/swr-haptics.o
+
+# asoc/codecs/bolero
+obj-m += bolero_cdc_dlkm.o
+bolero_cdc_dlkm-y := asoc/codecs/bolero/bolero-cdc.o asoc/codecs/bolero/bolero-cdc-utils.o asoc/codecs/bolero/bolero-cdc-regmap.o asoc/codecs/bolero/bolero-cdc-tables.o asoc/codecs/bolero/bolero-clk-rsc.o
+obj-m += wsa_macro_dlkm.o
+wsa_macro_dlkm-y := asoc/codecs/bolero/wsa-macro.o
+obj-m += va_macro_dlkm.o
+va_macro_dlkm-y := asoc/codecs/bolero/va-macro.o
+obj-m += tx_macro_dlkm.o
+tx_macro_dlkm-y := asoc/codecs/bolero/tx-macro.o
+obj-m += rx_macro_dlkm.o
+rx_macro_dlkm-y := asoc/codecs/bolero/rx-macro.o
+
+# asoc/codecs/wcd937x
+obj-m += wcd937x_dlkm.o
+wcd937x_dlkm-y := asoc/codecs/wcd937x/wcd937x.o asoc/codecs/wcd937x/wcd937x-regmap.o asoc/codecs/wcd937x/wcd937x-tables.o asoc/codecs/wcd937x/wcd937x-mbhc.o
+obj-m += wcd937x_slave_dlkm.o
+wcd937x_slave_dlkm-y := asoc/codecs/wcd937x/wcd937x_slave.o
+
+# asoc/codecs/wcd938x
+obj-m += wcd938x_dlkm.o
+wcd938x_dlkm-y := asoc/codecs/wcd938x/wcd938x.o asoc/codecs/wcd938x/wcd938x-regmap.o asoc/codecs/wcd938x/wcd938x-tables.o asoc/codecs/wcd938x/wcd938x-mbhc.o
+obj-m += wcd938x_slave_dlkm.o
+wcd938x_slave_dlkm-y := asoc/codecs/wcd938x/wcd938x-slave.o
+
+# asoc/codecs/wsa883x
+obj-m += wsa883x_dlkm.o
+wsa883x_dlkm-y := asoc/codecs/wsa883x/wsa883x.o asoc/codecs/wsa883x/wsa883x-regmap.o asoc/codecs/wsa883x/wsa883x-tables.o
+
+# dsp/codecs
+obj-m += native_dlkm.o
+native_dlkm-y := dsp/codecs/q6audio_v2.o dsp/codecs/q6audio_v2_aio.o dsp/codecs/audio_utils_aio.o dsp/codecs/audio_utils.o dsp/codecs/audio_native.o dsp/codecs/aac_in.o dsp/codecs/amrnb_in.o dsp/codecs/amrwb_in.o dsp/codecs/audio_aac.o dsp/codecs/audio_alac.o dsp/codecs/audio_amrnb.o dsp/codecs/audio_amrwb.o dsp/codecs/audio_amrwbplus.o dsp/codecs/audio_ape.o dsp/codecs/audio_evrc.o dsp/codecs/audio_g711alaw.o dsp/codecs/audio_g711mlaw.o dsp/codecs/audio_hwacc_effects.o dsp/codecs/audio_mp3.o dsp/codecs/audio_multi_aac.o dsp/codecs/audio_qcelp.o dsp/codecs/audio_wma.o dsp/codecs/audio_wmapro.o dsp/codecs/evrc_in.o dsp/codecs/g711alaw_in.o dsp/codecs/g711mlaw_in.o dsp/codecs/qcelp_in.o
+
+obj-m += digital_cdc_rsc_mgr.o
+digital_cdc_rsc_mgr-y := dsp/digital-cdc-rsc-mgr.o
+
+ifeq ($(RENOIR_AUDIO_FOUNDATION),1)
+obj-m := pinctrl_wcd_dlkm.o pinctrl_lpi_dlkm.o swr_dlkm.o snd_event_dlkm.o q6_notifier_dlkm.o digital_cdc_rsc_mgr.o
+endif

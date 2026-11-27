@@ -57,6 +57,7 @@ static void swr_dev_release(struct device *dev)
 	list_del_init(&swr_dev->dev_list);
 	mutex_unlock(&master->mlock);
 	swr_master_put(swr_dev->master);
+	of_node_put(swr_dev->dev.of_node);
 	kfree(swr_dev);
 }
 
@@ -121,12 +122,12 @@ struct swr_device *swr_new_device(struct swr_master *master,
 	swr->dev.parent = &master->dev;
 	swr->dev.bus = &soundwire_type;
 	swr->dev.release = swr_dev_release;
-	swr->dev.of_node = info->of_node;
+	swr->dev.of_node = of_node_get(info->of_node);
 	mutex_lock(&master->mlock);
 	list_add_tail(&swr->dev_list, &master->devices);
 	mutex_unlock(&master->mlock);
 
-	dev_set_name(&swr->dev, "%s.%lx", swr->name, swr->addr);
+	dev_set_name(&swr->dev, "%s.%llx", swr->name, swr->addr);
 	result = device_register(&swr->dev);
 	if (result) {
 		dev_err(&master->dev, "device [%s] register failed err %d\n",
@@ -138,10 +139,9 @@ struct swr_device *swr_new_device(struct swr_master *master,
 	return swr;
 
 err_out:
-	dev_dbg(&master->dev, "Failed to register swr device %s at 0x%lx %d\n",
+	dev_dbg(&master->dev, "Failed to register swr device %s at 0x%llx %d\n",
 		swr->name, swr->addr, result);
-	swr_master_put(master);
-	kfree(swr);
+	put_device(&swr->dev);
 	return NULL;
 }
 EXPORT_SYMBOL(swr_new_device);
@@ -179,13 +179,12 @@ int of_register_swr_devices(struct swr_master *master)
 			continue;
 		}
 		info.addr = addr;
-		info.of_node = of_node_get(node);
+		info.of_node = node;
 		master->num_dev++;
 		swr = swr_new_device(master, &info);
 		if (!swr) {
 			dev_err(&master->dev, "of_swr: Register failed %s\n",
 				node->full_name);
-			of_node_put(node);
 			master->num_dev--;
 			continue;
 		}
@@ -894,7 +893,6 @@ static int __unregister(struct device *dev, void *null)
  */
 void swr_unregister_master(struct swr_master *master)
 {
-	int dummy;
 	struct swr_master *m_ctrl;
 
 	mutex_lock(&swr_lock);
@@ -912,7 +910,7 @@ void swr_unregister_master(struct swr_master *master)
 	idr_remove(&master_idr, master->bus_num);
 	mutex_unlock(&swr_lock);
 
-	dummy = device_for_each_child(&master->dev, NULL, __unregister);
+	device_for_each_child(&master->dev, NULL, __unregister);
 	device_unregister(&master->dev);
 }
 EXPORT_SYMBOL(swr_unregister_master);

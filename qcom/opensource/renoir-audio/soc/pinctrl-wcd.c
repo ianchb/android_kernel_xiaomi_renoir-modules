@@ -15,8 +15,6 @@
 #include <linux/types.h>
 #include <asoc/wcd934x_registers.h>
 
-#include "core.h"
-#include "pinctrl-utils.h"
 
 #define WCD_REG_DIR_CTL WCD934X_CHIP_TIER_CTRL_GPIO_CTL_OE
 #define WCD_REG_VAL_CTL WCD934X_CHIP_TIER_CTRL_GPIO_CTL_DATA
@@ -44,11 +42,19 @@ struct wcd_gpio_pad {
 };
 
 struct wcd_gpio_priv {
+	const struct pinctrl_desc *desc;
 	struct device *dev;
 	struct regmap *map;
 	struct pinctrl_dev *ctrl;
 	struct gpio_chip chip;
 };
+
+static const struct pinctrl_desc *wcd_desc(struct pinctrl_dev *pctldev)
+{
+	struct wcd_gpio_priv *priv_data = pinctrl_dev_get_drvdata(pctldev);
+
+	return priv_data->desc;
+}
 
 static int wcd_gpio_read(struct wcd_gpio_priv *priv_data,
 			  struct wcd_gpio_pad *pad, unsigned int addr)
@@ -82,19 +88,19 @@ static int wcd_gpio_write(struct wcd_gpio_priv *priv_data,
 
 static int wcd_get_groups_count(struct pinctrl_dev *pctldev)
 {
-	return pctldev->desc->npins;
+	return wcd_desc(pctldev)->npins;
 }
 
 static const char *wcd_get_group_name(struct pinctrl_dev *pctldev,
 		unsigned int pin)
 {
-	return pctldev->desc->pins[pin].name;
+	return wcd_desc(pctldev)->pins[pin].name;
 }
 
 static int wcd_get_group_pins(struct pinctrl_dev *pctldev, unsigned int pin,
 		const unsigned int **pins, unsigned int *num_pins)
 {
-	*pins = &pctldev->desc->pins[pin].number;
+	*pins = &wcd_desc(pctldev)->pins[pin].number;
 	*num_pins = 1;
 	return 0;
 }
@@ -104,7 +110,7 @@ static const struct pinctrl_ops wcd_pinctrl_ops = {
 	.get_group_name         = wcd_get_group_name,
 	.get_group_pins         = wcd_get_group_pins,
 	.dt_node_to_map         = pinconf_generic_dt_node_to_map_group,
-	.dt_free_map            = pinctrl_utils_free_map,
+	.dt_free_map            = pinconf_generic_dt_free_map,
 };
 
 static int wcd_config_get(struct pinctrl_dev *pctldev,
@@ -114,14 +120,14 @@ static int wcd_config_get(struct pinctrl_dev *pctldev,
 	struct wcd_gpio_pad *pad;
 	unsigned int arg;
 
-	pad = pctldev->desc->pins[pin].drv_data;
+	pad = wcd_desc(pctldev)->pins[pin].drv_data;
 
 	switch (param) {
 	case PIN_CONFIG_BIAS_PULL_DOWN:
 		arg = pad->pullup == WCD_GPIO_PULL_DOWN;
 		break;
 	case PIN_CONFIG_BIAS_DISABLE:
-		arg = pad->pullup = WCD_GPIO_BIAS_DISABLE;
+		arg = pad->pullup == WCD_GPIO_BIAS_DISABLE;
 		break;
 	case PIN_CONFIG_BIAS_PULL_UP:
 		arg = pad->pullup == WCD_GPIO_PULL_UP;
@@ -151,7 +157,7 @@ static int wcd_config_set(struct pinctrl_dev *pctldev, unsigned int pin,
 	unsigned int param, arg;
 	int i, ret;
 
-	pad = pctldev->desc->pins[pin].drv_data;
+	pad = wcd_desc(pctldev)->pins[pin].drv_data;
 
 	for (i = 0; i < nconfs; i++) {
 		param = pinconf_to_config_param(configs[i]);
@@ -236,7 +242,7 @@ static int wcd_gpio_get(struct gpio_chip *chip, unsigned int pin)
 	struct wcd_gpio_pad *pad;
 	int value;
 
-	pad = priv_data->ctrl->desc->pins[pin].drv_data;
+	pad = priv_data->desc->pins[pin].drv_data;
 
 	if (!pad->is_valid)
 		return -EINVAL;
@@ -354,6 +360,7 @@ static int wcd_pinctrl_probe(struct platform_device *pdev)
 	priv_data->chip.of_gpio_n_cells = 2;
 	priv_data->chip.can_sleep = false;
 
+	priv_data->desc = pctrldesc;
 	priv_data->ctrl = devm_pinctrl_register(dev, pctrldesc, priv_data);
 	if (IS_ERR(priv_data->ctrl)) {
 		dev_err(dev, "%s: failed to register to pinctrl\n", __func__);

@@ -32,7 +32,6 @@ static int __init audio_q6_init(void)
 /* for elus end */
 	msm_mdf_init();
 	voice_mhi_init();
-	digital_cdc_rsc_mgr_init();
 /* for mius start */
 #ifdef CONFIG_MIUS_PROXIMITY
 	mius_driver_init();
@@ -43,7 +42,6 @@ static int __init audio_q6_init(void)
 
 static void __exit audio_q6_exit(void)
 {
-	digital_cdc_rsc_mgr_exit();
 	msm_mdf_exit();
 #ifdef CONFIG_MSM_CSPL
 	crus_sp_exit();

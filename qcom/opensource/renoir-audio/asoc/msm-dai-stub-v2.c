@@ -2,6 +2,24 @@
 /* Copyright (c) 2013-2014, 2017, 2019 The Linux Foundation. All rights reserved.
  */
 #include <linux/init.h>
+#include "msm-dai-aif.h"
+
+static const struct msm_dai_aif msm_dai_aifs[] = {
+	{ "Stub Playback", "STUB_RX" },
+	{ "Stub Capture", "STUB_TX" },
+	{ "Stub1 Capture", "STUB_1_TX" },
+	{ "DTMF TX", "STUB_DTMF_TX" },
+	{ "CS-VOICE HOST RX CAPTURE", "STUB_HOST_RX_CAPTURE_TX" },
+	{ "CS-VOICE HOST TX CAPTURE", "STUB_HOST_TX_CAPTURE_TX" },
+	{ "CS-VOICE HOST RX PLAYBACK", "STUB_HOST_RX_PLAYBACK_RX" },
+	{ "CS-VOICE HOST TX PLAYBACK", "STUB_HOST_TX_PLAYBACK_RX" },
+};
+
+static const char *msm_aif_name(const char *stream)
+{
+	return msm_dai_aif_lookup(msm_dai_aifs, ARRAY_SIZE(msm_dai_aifs), stream);
+}
+
 #include <linux/module.h>
 #include <linux/device.h>
 #include <linux/of_device.h>
@@ -9,6 +27,8 @@
 #include <sound/core.h>
 #include <sound/pcm.h>
 #include <sound/soc.h>
+
+
 
 enum {
 	STUB_RX,
@@ -47,20 +67,20 @@ static int msm_dai_stub_add_route(struct snd_soc_dai *dai)
 	dapm = snd_soc_component_get_dapm(dai->component);
 	memset(&intercon, 0, sizeof(intercon));
 	if (dai->driver->playback.stream_name &&
-		dai->driver->playback.aif_name) {
+		msm_aif_name(dai->driver->playback.stream_name)) {
 		dev_dbg(dai->dev, "%s add route for widget %s",
 			__func__, dai->driver->playback.stream_name);
-		intercon.source = dai->driver->playback.aif_name;
+		intercon.source = msm_aif_name(dai->driver->playback.stream_name);
 		intercon.sink = dai->driver->playback.stream_name;
 		dev_dbg(dai->dev, "%s src %s sink %s\n",
 			__func__, intercon.source, intercon.sink);
 		snd_soc_dapm_add_routes(dapm, &intercon, 1);
 	}
 	if (dai->driver->capture.stream_name &&
-		dai->driver->capture.aif_name) {
+		msm_aif_name(dai->driver->capture.stream_name)) {
 		dev_dbg(dai->dev, "%s add route for widget %s",
 			__func__, dai->driver->capture.stream_name);
-		intercon.sink = dai->driver->capture.aif_name;
+		intercon.sink = msm_aif_name(dai->driver->capture.stream_name);
 		intercon.source = dai->driver->capture.stream_name;
 		dev_dbg(dai->dev, "%s src %s sink %s\n",
 			__func__, intercon.source, intercon.sink);
@@ -83,7 +103,6 @@ static int msm_dai_stub_dai_remove(struct snd_soc_dai *dai)
 static struct snd_soc_dai_driver msm_dai_stub_dai_rx = {
 	.playback = {
 		.stream_name = "Stub Playback",
-		.aif_name = "STUB_RX",
 		.rates = SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_8000 |
 			SNDRV_PCM_RATE_16000,
 		.formats = SNDRV_PCM_FMTBIT_S16_LE | SNDRV_PCM_FMTBIT_S24_LE,
@@ -101,7 +120,6 @@ static struct snd_soc_dai_driver msm_dai_stub_dai_tx[] = {
 	{
 		.capture = {
 			.stream_name = "Stub Capture",
-			.aif_name = "STUB_TX",
 			.rates = SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_8000 |
 				SNDRV_PCM_RATE_16000,
 			.formats = SNDRV_PCM_FMTBIT_S16_LE | SNDRV_PCM_FMTBIT_S24_LE | SNDRV_PCM_FMTBIT_S24_3LE |
@@ -118,7 +136,6 @@ static struct snd_soc_dai_driver msm_dai_stub_dai_tx[] = {
 	{
 		.capture = {
 			.stream_name = "Stub1 Capture",
-			.aif_name = "STUB_1_TX",
 			.rates = SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_8000 |
 				SNDRV_PCM_RATE_16000,
 			.formats = SNDRV_PCM_FMTBIT_S16_LE |SNDRV_PCM_FMTBIT_S24_LE | SNDRV_PCM_FMTBIT_S24_3LE |
@@ -137,7 +154,6 @@ static struct snd_soc_dai_driver msm_dai_stub_dai_tx[] = {
 static struct snd_soc_dai_driver msm_dai_stub_dtmf_tx_dai = {
 	.capture = {
 		.stream_name = "DTMF TX",
-		.aif_name = "STUB_DTMF_TX",
 		.rates = SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_8000 |
 			 SNDRV_PCM_RATE_16000,
 		.formats = SNDRV_PCM_FMTBIT_S16_LE,
@@ -155,7 +171,6 @@ static struct snd_soc_dai_driver msm_dai_stub_host_capture_tx_dai[] = {
 	{
 		.capture = {
 			.stream_name = "CS-VOICE HOST RX CAPTURE",
-			.aif_name = "STUB_HOST_RX_CAPTURE_TX",
 			.rates = SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_8000 |
 				SNDRV_PCM_RATE_16000,
 			.formats = SNDRV_PCM_FMTBIT_S16_LE,
@@ -171,7 +186,6 @@ static struct snd_soc_dai_driver msm_dai_stub_host_capture_tx_dai[] = {
 	{
 		.capture = {
 			.stream_name = "CS-VOICE HOST TX CAPTURE",
-			.aif_name = "STUB_HOST_TX_CAPTURE_TX",
 			.rates = SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_8000 |
 				SNDRV_PCM_RATE_16000,
 			.formats = SNDRV_PCM_FMTBIT_S16_LE,
@@ -190,7 +204,6 @@ static struct snd_soc_dai_driver msm_dai_stub_host_playback_rx_dai[] = {
 	{
 		.playback = {
 			.stream_name = "CS-VOICE HOST RX PLAYBACK",
-			.aif_name = "STUB_HOST_RX_PLAYBACK_RX",
 			.rates = SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_8000 |
 				 SNDRV_PCM_RATE_16000,
 			.formats = SNDRV_PCM_FMTBIT_S16_LE,
@@ -206,7 +219,6 @@ static struct snd_soc_dai_driver msm_dai_stub_host_playback_rx_dai[] = {
 	{
 		.playback = {
 			.stream_name = "CS-VOICE HOST TX PLAYBACK",
-			.aif_name = "STUB_HOST_TX_PLAYBACK_RX",
 			.rates = SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_8000 |
 				 SNDRV_PCM_RATE_16000,
 			.formats = SNDRV_PCM_FMTBIT_S16_LE,
