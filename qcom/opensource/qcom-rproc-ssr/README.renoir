@@ -1,0 +1,5 @@
+SSR notifier and rproc_subdev lifecycle callbacks extracted without semantic
+changes from matching ACK dafddb0e137a34c9727071ffd3bb0af9b1ccb3c3 drivers/remoteproc/qcom_common.c.
+The public external header contains only the SSR subdevice contract.
+The notifier requires real qcom_add_ssr_subdev calls in the future external
+remoteproc producer; provider linkage alone is not runtime validation.
