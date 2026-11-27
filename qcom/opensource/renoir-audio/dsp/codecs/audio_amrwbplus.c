@@ -15,6 +15,7 @@
  * GNU General Public License for more details.
  *
  */
+#include "audio_native_init.h"
 #include <audio/linux/msm_audio_amrwbplus.h>
 #include <linux/compat.h>
 #include "audio_utils_aio.h"

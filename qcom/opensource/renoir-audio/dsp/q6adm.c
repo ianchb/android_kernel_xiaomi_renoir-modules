@@ -3,6 +3,7 @@
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
  * Copyright (c) 2022-2023, 2025 Qualcomm Innovation Center, Inc. All rights reserved.
  */
+#include "q6_init.h"
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <linux/wait.h>
@@ -20,7 +21,7 @@
 #include <dsp/q6common.h>
 #include <ipc/apr.h>
 #include "adsp_err.h"
-#include <soc/qcom/secure_buffer.h>
+#include "renoir-secure-memory.h"
 
 #define TIMEOUT_MS 1000
 
@@ -797,7 +798,7 @@ fail_cmd:
 }
 EXPORT_SYMBOL(adm_programable_channel_mixer);
 
-/**
+/*
  * adm_set_stereo_to_custom_stereo -
  *        command to update custom stereo
  *
@@ -2635,9 +2636,9 @@ static void send_adm_cal_type(int fedai_id, int cal_index, int path, int port_id
 {
 	struct cal_block_data		*cal_block = NULL;
 	int ret;
-	int dest_perms[2] = {PERM_READ | PERM_WRITE, PERM_READ | PERM_WRITE};
-	int source_vm[1] = {VMID_HLOS};
-	int dest_vm[2] = {VMID_LPASS, VMID_ADSP_HEAP};
+	int dest_perms[2] = {QCOM_SCM_PERM_READ | QCOM_SCM_PERM_WRITE, QCOM_SCM_PERM_READ | QCOM_SCM_PERM_WRITE};
+	u32 source_vm[1] = {AUDIO_VMID_HLOS};
+	int dest_vm[2] = {AUDIO_VMID_LPASS, AUDIO_VMID_ADSP_HEAP};
 
 	pr_debug("%s: cal index %d\n", __func__, cal_index);
 
@@ -2660,11 +2661,11 @@ static void send_adm_cal_type(int fedai_id, int cal_index, int path, int port_id
 			ret = -EINVAL;
 			goto unlock;
 		}
-		ret = hyp_assign_phys(cal_block->cal_data.paddr,
+		ret = audio_assign_phys(cal_block->cal_data.paddr,
 				      cal_block->map_data.map_size,
 				      source_vm, 1, dest_vm, dest_perms, 2);
 		if (ret < 0) {
-			pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%pK size = %d\n",
+			pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%llx size = %zu\n",
 				__func__, ret, cal_block->cal_data.paddr,
 				cal_block->map_data.map_size);
 			ret = -EINVAL;
@@ -2812,7 +2813,7 @@ fail_cmd:
 }
 EXPORT_SYMBOL(adm_connect_afe_port);
 
-/**
+/*
  * adm_set_device_model -
  *        command to send device model to adsp
  *
@@ -2867,7 +2868,7 @@ fail_cmd:
 }
 EXPORT_SYMBOL(adm_set_device_model);
 
-int adm_arrange_mch_map(struct adm_cmd_device_open_v5 *open, int path,
+static int adm_arrange_mch_map(struct adm_cmd_device_open_v5 *open, int path,
 			 int channel_mode, int port_idx)
 {
 	int rc = 0, idx;
@@ -2956,7 +2957,7 @@ inval_ch_mod:
 	return rc;
 }
 
-int adm_arrange_mch_ep2_map(struct adm_cmd_device_open_v6 *open_v6,
+static int adm_arrange_mch_ep2_map(struct adm_cmd_device_open_v6 *open_v6,
 			 int channel_mode)
 {
 	int rc = 0;
@@ -3498,7 +3499,7 @@ static int adm_copp_set_ec_ref_mfc_cfg(int port_id, int copp_idx,
 	return rc;
 }
 
-/**
+/*
  * adm_open -
  *        command to send ADM open
  *
@@ -3526,7 +3527,7 @@ int adm_open(int port_id, int path, int rate, int channel_mode, int topology,
 }
 EXPORT_SYMBOL(adm_open);
 
-/**
+/*
  * adm_open_v2 -
  *        command to send ADM open with ec_ref config
  *
@@ -4282,7 +4283,7 @@ fail_cmd:
 }
 EXPORT_SYMBOL(adm_matrix_map);
 
-/**
+/*
  * adm_ec_ref_rx_id -
  *        Update EC ref port ID
  *
@@ -4294,7 +4295,7 @@ void adm_ec_ref_rx_id(int port_id)
 }
 EXPORT_SYMBOL(adm_ec_ref_rx_id);
 
-/**
+/*
  * adm_num_ec_ref_rx_chans -
  *        Update EC ref number of channels
  *
@@ -4307,7 +4308,7 @@ void adm_num_ec_ref_rx_chans(int num_chans)
 }
 EXPORT_SYMBOL(adm_num_ec_ref_rx_chans);
 
-/**
+/*
  * adm_num_ec_rx_ref_chans_downmixed -
  *        Update EC ref num of channels(downmixed) to be fed to EC algo
  *
@@ -4353,7 +4354,7 @@ int adm_ec_ref_chmixer_weights(int out_channel_idx,
 }
 EXPORT_SYMBOL(adm_ec_ref_chmixer_weights);
 
-/**
+/*
  * adm_ec_ref_rx_bit_width -
  *        Update EC ref bit_width
  *
@@ -4366,7 +4367,7 @@ void adm_ec_ref_rx_bit_width(int bit_width)
 }
 EXPORT_SYMBOL(adm_ec_ref_rx_bit_width);
 
-/**
+/*
  * adm_ec_ref_rx_sampling_rate -
  *        Update EC ref sample rate
  *
@@ -4379,7 +4380,7 @@ void adm_ec_ref_rx_sampling_rate(int sampling_rate)
 }
 EXPORT_SYMBOL(adm_ec_ref_rx_sampling_rate);
 
-/**
+/*
  * adm_set_native_mode -
  *      Set adm channel native mode.
  *      If enabled matrix mixer will be
@@ -4412,9 +4413,9 @@ int adm_close(int port_id, int perf_mode, int copp_idx)
 	int ret = 0, port_idx, app_type;
 	int copp_id = RESET_COPP_ID;
 	bool result = false;
-	int dest_perms[1] = {PERM_READ | PERM_WRITE | PERM_EXEC};
-	int source_vm[2] = {VMID_LPASS, VMID_ADSP_HEAP};
-	int dest_vm[1] = {VMID_HLOS};
+	int dest_perms[1] = {QCOM_SCM_PERM_READ | QCOM_SCM_PERM_WRITE | QCOM_SCM_PERM_EXEC};
+	u32 source_vm[2] = {AUDIO_VMID_LPASS, AUDIO_VMID_ADSP_HEAP};
+	int dest_vm[1] = {AUDIO_VMID_HLOS};
 	struct cal_block_data *cal_block = NULL;
 	struct audio_cal_info_audproc *audproc_cal_info = NULL;
 	int cal_index = ADM_AUDPROC_PERSISTENT_CAL;
@@ -4614,13 +4615,13 @@ int adm_close(int port_id, int perf_mode, int copp_idx)
 										__func__, cal_index, ret);
 							cal_block->map_data.q6map_handle = 0;
 						}
-						ret = hyp_assign_phys(
+						ret = audio_assign_phys(
 							cal_block->cal_data.paddr,
 							cal_block->map_data.map_size,
 							source_vm, 2, dest_vm,
 							dest_perms, 1);
 						if (ret < 0) {
-							pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%pK size = %d\n",
+							pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%llx size = %zu\n",
 								__func__, ret,
 								cal_block->cal_data.paddr,
 								cal_block->map_data.map_size);
@@ -4681,12 +4682,12 @@ int adm_close(int port_id, int perf_mode, int copp_idx)
 								__func__, cal_index, ret);
 					cal_block->map_data.q6map_handle = 0;
 				}
-				ret = hyp_assign_phys(cal_block->cal_data.paddr,
+				ret = audio_assign_phys(cal_block->cal_data.paddr,
 						cal_block->map_data.map_size,
 						source_vm, 2, dest_vm,
 						dest_perms, 1);
 				if (ret < 0) {
-					pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%pK size = %d\n",
+					pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%llx size = %zu\n",
 						__func__, ret, cal_block->cal_data.paddr,
 						cal_block->map_data.map_size);
 					ret = -EINVAL;
@@ -4711,7 +4712,7 @@ fail:
 }
 EXPORT_SYMBOL(adm_close);
 
-int send_rtac_audvol_cal(void)
+static int send_rtac_audvol_cal(void)
 {
 	int ret = 0;
 	int i = 0;
@@ -5356,7 +5357,7 @@ int adm_set_ffecns_effect(int effect)
 }
 EXPORT_SYMBOL(adm_set_ffecns_effect);
 
-/**
+/*
  * adm_set_ffecns_freeze_event -
  *      command to set event for ffecns module
  *
@@ -5813,7 +5814,7 @@ int adm_send_compressed_device_latency(int port_id, int copp_idx, int latency)
 }
 EXPORT_SYMBOL(adm_send_compressed_device_latency);
 
-/**
+/*
  * adm_swap_speaker_channels
  *
  * Receives port_id, copp_idx, sample rate, spk_swap and
@@ -6369,7 +6370,7 @@ EXPORT_SYMBOL(adm_get_doa_tracking_mon);
 
 int __init adm_init(void)
 {
-	int i = 0, j;
+	int i = 0, j, ret;
 
 	this_adm.ec_ref_rx = -1;
 	this_adm.ffecns_port_id = -1;
@@ -6390,8 +6391,11 @@ int __init adm_init(void)
 		}
 	}
 
-	if (adm_init_cal_data())
-		pr_err("%s: could not init cal data!\n", __func__);
+	ret = adm_init_cal_data();
+	if (ret) {
+		mutex_destroy(&this_adm.adm_apr_lock);
+		return ret;
+	}
 
 	this_adm.sourceTrackingData.dma_buf = NULL;
 	this_adm.sourceTrackingData.memmap.size = 0;

@@ -34,7 +34,7 @@
 
 #include <linux/memory.h>
 
-#include <sound/compress_params.h>
+#include <sound/renoir-compress.h>
 
 #include <dsp/msm_audio_ion.h>
 #include <dsp/apr_audio-v2.h>
@@ -44,6 +44,7 @@
 #include <dsp/q6common.h>
 #include <dsp/q6core.h>
 #include "adsp_err.h"
+#include "q6_init.h"
 
 #define TIMEOUT_MS  1000
 #define TRUE        0x01
@@ -335,6 +336,7 @@ static ssize_t audio_output_latency_dbgfs_write(struct file *file,
 	return -EINVAL;
 }
 static const struct file_operations audio_output_latency_debug_fops = {
+	.owner = THIS_MODULE,
 	.open = audio_output_latency_dbgfs_open,
 	.read = audio_output_latency_dbgfs_read,
 	.write = audio_output_latency_dbgfs_write
@@ -389,6 +391,7 @@ static ssize_t audio_input_latency_dbgfs_write(struct file *file,
 	return -EINVAL;
 }
 static const struct file_operations audio_input_latency_debug_fops = {
+	.owner = THIS_MODULE,
 	.open = audio_input_latency_dbgfs_open,
 	.read = audio_input_latency_dbgfs_read,
 	.write = audio_input_latency_dbgfs_write
@@ -491,38 +494,43 @@ static void config_debug_fs_write(struct audio_buffer *ab)
 		}
 	}
 }
+static void config_debug_fs_cleanup(void)
+{
+	debugfs_remove(in_dentry);
+	debugfs_remove(out_dentry);
+	in_dentry = out_dentry = NULL;
+	kfree(in_buffer);
+	kfree(out_buffer);
+	in_buffer = out_buffer = NULL;
+}
+
 static void config_debug_fs_init(void)
 {
 	out_buffer = kzalloc(OUT_BUFFER_SIZE, GFP_KERNEL);
 	if (out_buffer == NULL)
-		goto outbuf_fail;
+		goto fail;
 
 	in_buffer = kzalloc(IN_BUFFER_SIZE, GFP_KERNEL);
 	if (in_buffer == NULL)
-		goto inbuf_fail;
+		goto fail;
 
 	out_dentry = debugfs_create_file("audio_out_latency_measurement_node",
 				0664,
 				NULL, NULL, &audio_output_latency_debug_fops);
 	if (IS_ERR(out_dentry)) {
 		pr_err("%s: debugfs_create_file failed\n", __func__);
-		goto file_fail;
+		goto fail;
 	}
 	in_dentry = debugfs_create_file("audio_in_latency_measurement_node",
 				0664,
 				NULL, NULL, &audio_input_latency_debug_fops);
 	if (IS_ERR(in_dentry)) {
 		pr_err("%s: debugfs_create_file failed\n", __func__);
-		goto file_fail;
+		goto fail;
 	}
 	return;
-file_fail:
-	kfree(in_buffer);
-inbuf_fail:
-	kfree(out_buffer);
-outbuf_fail:
-	in_buffer = NULL;
-	out_buffer = NULL;
+fail:
+	config_debug_fs_cleanup();
 }
 #else
 static void config_debug_fs_write(struct audio_buffer *ab)
@@ -546,7 +554,7 @@ static void config_debug_fs_init(void)
 
 #endif /*CONFIG_DEBUG_FS*/
 
-int q6asm_mmap_apr_dereg(void)
+static int q6asm_mmap_apr_dereg(void)
 {
 	int c;
 
@@ -935,25 +943,9 @@ static struct cal_block_data *q6asm_find_cal_by_buf_number(int cal_index,
 	return NULL;
 }
 
-int q6asm_unmap_cal_data(int cal_type, struct cal_block_data *cal_block)
-{
-	int ret = 0;
 
-	if ((cal_block->map_data.map_size > 0) &&
-		(cal_block->map_data.q6map_handle != 0)) {
 
-		ret = q6asm_unmap_cal_memory(cal_type, cal_block);
-		if (ret < 0) {
-			pr_err("%s: unmap did not work! size = %zd ret %d\n",
-				__func__, cal_block->map_data.map_size, ret);
-			goto done;
-		}
-	}
-done:
-	return ret;
-}
-
-int send_asm_custom_topology(struct audio_client *ac)
+static int send_asm_custom_topology(struct audio_client *ac)
 {
 	struct cal_block_data		*cal_block = NULL;
 	struct cmd_set_topologies	asm_top;
@@ -1165,7 +1157,7 @@ done:
 	return result;
 }
 
-int q6asm_audio_client_buf_free(unsigned int dir,
+static int q6asm_audio_client_buf_free(unsigned int dir,
 			struct audio_client *ac)
 {
 	struct audio_port_data *port;
@@ -2426,7 +2418,7 @@ static int32_t q6asm_callback(struct apr_client_data *data, void *priv)
 		config_debug_fs_read_cb();
 
 		if (data->payload_size != (READDONE_IDX_SEQ_ID + 1) * sizeof(uint32_t)) {
-			pr_err("%s:  payload size of %d is less than expected %d.\n",
+			pr_err("%s:  payload size of %d is less than expected %zu.\n",
 					__func__, data->payload_size,
 					((READDONE_IDX_SEQ_ID + 1) * sizeof(uint32_t)));
 			spin_unlock_irqrestore(
@@ -2748,7 +2740,6 @@ int q6asm_cpu_buf_release(int dir, struct audio_client *ac)
 {
 	struct audio_port_data *port;
 	int ret = 0;
-	int idx;
 
 	if (!ac || ((dir != IN) && (dir != OUT))) {
 		pr_err("%s: ac %pK dir %d\n", __func__, ac, dir);
@@ -2759,7 +2750,6 @@ int q6asm_cpu_buf_release(int dir, struct audio_client *ac)
 	if (ac->io_mode & SYNC_IO_MODE) {
 		port = &ac->port[dir];
 		mutex_lock(&port->lock);
-		idx = port->cpu_buf;
 		if (port->cpu_buf == 0) {
 			port->cpu_buf = port->max_buf_cnt - 1;
 		} else if (port->cpu_buf < port->max_buf_cnt) {
@@ -2793,7 +2783,6 @@ int q6asm_cpu_buf_release_nolock(int dir, struct audio_client *ac)
 {
 	struct audio_port_data *port;
 	int ret = 0;
-	int idx;
 
 	if (!ac || ((dir != IN) && (dir != OUT))) {
 		pr_err("%s: ac %pK dir %d\n", __func__, ac, dir);
@@ -2803,7 +2792,6 @@ int q6asm_cpu_buf_release_nolock(int dir, struct audio_client *ac)
 
 	if (ac->io_mode & SYNC_IO_MODE) {
 		port = &ac->port[dir];
-		idx = port->cpu_buf;
 		if (port->cpu_buf == 0) {
 			port->cpu_buf = port->max_buf_cnt - 1;
 		} else if (port->cpu_buf < port->max_buf_cnt) {
@@ -5279,7 +5267,7 @@ fail_cmd:
 }
 EXPORT_SYMBOL(q6asm_enc_cfg_blk_g711);
 
-/**
+/*
  * q6asm_set_encdec_chan_map -
  *       command to set encdec channel map
  *
@@ -6343,7 +6331,7 @@ fail_cmd:
 }
 EXPORT_SYMBOL(q6asm_cfg_aac_sel_mix_coef);
 
-/**
+/*
  * q6asm_enc_cfg_blk_qcelp -
  *       command to set encode config block for QCELP
  *
@@ -7957,7 +7945,7 @@ fail_cmd:
 }
 EXPORT_SYMBOL(q6asm_media_format_block_wmapro);
 
-/**
+/*
  * q6asm_media_format_block_amrwbplus -
  *       command to set mediafmt block for amrwbplus on ASM stream
  *
@@ -8579,7 +8567,6 @@ int q6asm_memory_map(struct audio_client *ac, phys_addr_t buf_add, int dir,
 {
 	struct avs_cmd_shared_mem_map_regions *mmap_regions = NULL;
 	struct avs_shared_map_region_payload  *mregions = NULL;
-	struct audio_port_data *port = NULL;
 	void	*mmap_region_cmd = NULL;
 	void	*payload = NULL;
 	struct asm_buffer_node *buffer_node = NULL;
@@ -8622,7 +8609,6 @@ int q6asm_memory_map(struct audio_client *ac, phys_addr_t buf_add, int dir,
 	mregions = (struct avs_shared_map_region_payload *)payload;
 
 	ac->port[dir].tmp_hdl = 0;
-	port = &ac->port[dir];
 	pr_debug("%s: buf_add 0x%pK, bufsz: %d\n", __func__,
 		&buf_add, bufsz);
 	mregions->shm_addr_lsw = lower_32_bits(buf_add);
@@ -9835,8 +9821,6 @@ int q6asm_async_write(struct audio_client *ac,
 	struct asm_data_cmd_write_v2 write;
 	struct asm_buffer_node *buf_node = NULL;
 	struct list_head *ptr, *next;
-	struct audio_buffer        *ab;
-	struct audio_port_data     *port;
 	phys_addr_t lbuf_phys_addr;
 	u32 liomode;
 	u32 io_compressed;
@@ -9853,8 +9837,6 @@ int q6asm_async_write(struct audio_client *ac,
 
 	q6asm_stream_add_hdr_async(
 			ac, &write.hdr, sizeof(write), TRUE, ac->stream_id);
-	port = &ac->port[IN];
-	ab = &port->buf[port->dsp_buf];
 
 	/* Pass session id as token for AIO scheme */
 	write.hdr.token = param->uid;
@@ -9876,7 +9858,7 @@ int q6asm_async_write(struct audio_client *ac,
 	else {
 		if (param->flags & SET_TIMESTAMP)
 			lbuf_phys_addr = param->paddr -
-				sizeof(struct snd_codec_metadata);
+				sizeof(struct renoir_codec_metadata);
 		else
 			lbuf_phys_addr = param->paddr;
 	}
@@ -9965,7 +9947,7 @@ int q6asm_async_read(struct audio_client *ac,
 	} else {
 		if (param->flags & COMPRESSED_TIMESTAMP_FLAG)
 			lbuf_phys_addr = param->paddr -
-				 sizeof(struct snd_codec_metadata);
+				 sizeof(struct renoir_codec_metadata);
 		else
 			lbuf_phys_addr = param->paddr;
 		dir = OUT;
@@ -10839,7 +10821,7 @@ int q6asm_stream_cmd(struct audio_client *ac, int cmd, uint32_t stream_id)
 }
 EXPORT_SYMBOL(q6asm_stream_cmd);
 
-/**
+/*
  * q6asm_cmd_nowait -
  *       Function used to send commands for
  *       ASM stream without wait for ack.
@@ -10939,7 +10921,7 @@ int q6asm_stream_cmd_nowait(struct audio_client *ac, int cmd,
 }
 EXPORT_SYMBOL(q6asm_stream_cmd_nowait);
 
-int __q6asm_send_meta_data(struct audio_client *ac, uint32_t stream_id,
+static int __q6asm_send_meta_data(struct audio_client *ac, uint32_t stream_id,
 			  uint32_t initial_samples, uint32_t trailing_samples)
 {
 	struct asm_data_cmd_remove_silence silence;
@@ -11724,9 +11706,14 @@ int __init q6asm_init(void)
 	atomic_set(&common_client.mem_state, 0);
 
 	ret = q6asm_init_cal_data();
-	if (ret)
-		pr_err("%s: could not init cal data! ret %d\n",
-			__func__, ret);
+	if (ret) {
+		for (lcnt = 0; lcnt <= OUT; lcnt++)
+			mutex_destroy(&common_client.port[lcnt].lock);
+		mutex_destroy(&common_client.cmd_lock);
+		for (lcnt = 0; lcnt <= ASM_ACTIVE_STREAMS_ALLOWED; lcnt++)
+			mutex_destroy(&session[lcnt].mutex_lock_per_session);
+		return ret;
+	}
 
 	config_debug_fs_init();
 
@@ -11736,6 +11723,8 @@ int __init q6asm_init(void)
 void q6asm_exit(void)
 {
 	int lcnt;
+
+	config_debug_fs_cleanup();
 	q6asm_delete_cal_data();
 	for (lcnt = 0; lcnt <= OUT; lcnt++)
 		mutex_destroy(&common_client.port[lcnt].lock);

@@ -3,6 +3,8 @@
  * Copyright (c) 2016-2017, The Linux Foundation. All rights reserved.
  */
 
+#include "q6_init.h"
+#include "adsp_err.h"
 #include <linux/errno.h>
 #include <linux/uaccess.h>
 #include <linux/debugfs.h>

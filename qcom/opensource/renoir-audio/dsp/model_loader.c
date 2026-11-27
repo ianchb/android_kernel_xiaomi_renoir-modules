@@ -1,4 +1,4 @@
-/**
+/*
  * Copyright 2020 Mi
  * Copyright (C) 2021 XiaoMi, Inc.
  */
@@ -19,7 +19,7 @@ struct afe_audio_client  *g_client = NULL;
 struct voice_sound_model g_sm = {0};
 
 
-int voice_snd_model_buf_free(struct afe_audio_client *client, struct voice_sound_model *sm)
+static int voice_snd_model_buf_free(struct afe_audio_client *client, struct voice_sound_model *sm)
 {
 	int rc = 0;
 
@@ -57,7 +57,7 @@ int voice_snd_model_buf_free(struct afe_audio_client *client, struct voice_sound
  *
  * Returns 0 on success or error on failure
  */
-int voice_snd_model_buf_alloc(struct afe_audio_client *client,  struct voice_sound_model *sm, size_t len)
+static int voice_snd_model_buf_alloc(struct afe_audio_client *client,  struct voice_sound_model *sm, size_t len)
 {
 	size_t total_mem = 0;
 	int rc = -EINVAL;
@@ -93,7 +93,7 @@ int voice_snd_model_buf_alloc(struct afe_audio_client *client,  struct voice_sou
 		goto fail;
 	}
 	sm->mem_map_handle = client->mem_map_handle;
-	pr_debug(" mamp handle %x, address  %x\n",sm->mem_map_handle, sm->phys);
+	pr_debug(" mamp handle %x, address  %llx\n",sm->mem_map_handle, sm->phys);
 	mutex_unlock(&client->cmd_lock);
 
 	return rc;
@@ -104,7 +104,7 @@ fail:
 	return rc;
 }
 
-int voice_send_snd_model(struct model_info *model, struct afe_audio_client *client, struct voice_sound_model *sm) {
+static int voice_send_snd_model(struct model_info *model, struct afe_audio_client *client, struct voice_sound_model *sm) {
 	int ret = 0;
 
 	pr_debug("%s: endter\n",__func__);
@@ -127,19 +127,19 @@ int voice_send_snd_model(struct model_info *model, struct afe_audio_client *clie
 	return ret;
 }
 
-int qdsp_voice_model_data_get(struct snd_kcontrol *kcontrol,
+static int qdsp_voice_model_data_get(struct snd_kcontrol *kcontrol,
                                   struct snd_ctl_elem_value *ucontrol) {
         memset(ucontrol->value.bytes.data, 0, sizeof(struct model_info));
         ucontrol->value.bytes.data[0] = (char)g_qdsp_data_state.voice_model_state;
         return 0;
 }
 
-int qdsp_voice_model_data_put(struct snd_kcontrol *kcontrol,
+static int qdsp_voice_model_data_put(struct snd_kcontrol *kcontrol,
                                   struct snd_ctl_elem_value *ucontrol) {
         struct model_info  info;
 
 	memcpy(&info, (struct model_info*)ucontrol->value.bytes.data, sizeof(struct model_info));
-        pr_debug("%s: data ptr is %x, data len is %d\n", __func__,info.data, info.len);
+        pr_debug("%s: data ptr is %pK, data len is %d\n", __func__,info.data, info.len);
 
 	if (!g_client)
 		g_client = q6afe_audio_client_alloc(NULL);

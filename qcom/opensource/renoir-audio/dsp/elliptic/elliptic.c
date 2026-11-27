@@ -1,8 +1,9 @@
-/**
+/*
 * Copyright Elliptic Labs
 *
 */
 /* #define DEBUG */
+#include "../q6_init.h"
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/version.h>
@@ -432,7 +433,7 @@ int32_t elliptic_data_write(uint32_t message_id,
 
 
 
-/**
+/*
 *
 * @return Number of bytes read.
 */
@@ -451,7 +452,7 @@ static ssize_t device_read(struct file *fp, char __user *buff,
 	return bytes_read;
 }
 
-/**
+/*
 *
 * @return number of bytes actually written
 */
@@ -637,23 +638,23 @@ static void elliptic_driver_cleanup(int devices_to_destroy)
 {
 	int i;
 
-	if (elliptic_devices) {
-		elliptic_data_io_cleanup();
-
-		for (i = 0; i < devices_to_destroy; ++i) {
-			elliptic_data_cleanup(&elliptic_devices[i].el_data);
-			elliptic_device_cleanup(
-				&elliptic_devices[i], i, elliptic_class);
-		}
-
-		kfree(elliptic_devices);
+	if (wake_source) {
+		wakeup_source_unregister(wake_source);
+		wake_source = NULL;
 	}
-
-	if (elliptic_class)
+	if (elliptic_devices) {
+		for (i = devices_to_destroy - 1; i >= 0; i--) {
+			elliptic_device_cleanup(&elliptic_devices[i], i, elliptic_class);
+			elliptic_data_cleanup(&elliptic_devices[i].el_data);
+		}
+		kfree(elliptic_devices);
+		elliptic_devices = NULL;
+	}
+	if (elliptic_class) {
 		class_destroy(elliptic_class);
-
-	unregister_chrdev_region(
-		MKDEV(elliptic_major, 0), ELLIPTIC_NUM_DEVICES);
+		elliptic_class = NULL;
+	}
+	unregister_chrdev_region(MKDEV(elliptic_major, 0), ELLIPTIC_NUM_DEVICES);
 }
 
 
@@ -701,79 +702,60 @@ static int32_t elliptic_send_calibration_to_engine(size_t calib_data_size)
 
 int __init elliptic_driver_init(void)
 {
-	int err;
-	int i;
-	int devices_to_destroy;
 	dev_t device_number = MKDEV(major, 0);
+	int err, devices_ready = 0, i;
 
-	if (major) {
+	if (major)
 		err = register_chrdev_region(device_number, ELLIPTIC_NUM_DEVICES,
-			ELLIPTIC_DEVICENAME);
-	} else {
+					     ELLIPTIC_DEVICENAME);
+	else
 		err = alloc_chrdev_region(&device_number, 0, ELLIPTIC_NUM_DEVICES,
-			ELLIPTIC_DEVICENAME);
-		major = MAJOR(device_number);
-	}
-
-	devices_to_destroy = 0;
-
-	if (err < 0) {
-		EL_PRINT_E("Failed to allocate cdev region");
+					  ELLIPTIC_DEVICENAME);
+	if (err)
 		return err;
-	}
-
 	elliptic_major = MAJOR(device_number);
+	major = elliptic_major;
 	elliptic_class = class_create(THIS_MODULE, "chardev");
-
-	if (elliptic_class == NULL) {
-		EL_PRINT_E("Class creation failed");
-		goto fail;
+	if (IS_ERR(elliptic_class)) {
+		err = PTR_ERR(elliptic_class);
+		elliptic_class = NULL;
+		goto cleanup_devices;
 	}
-
-	elliptic_devices = (struct elliptic_device *)
-		kzalloc(sizeof(struct elliptic_device) * ELLIPTIC_NUM_DEVICES,
-			GFP_KERNEL);
-
-	if (elliptic_devices == NULL) {
+	elliptic_devices = kcalloc(ELLIPTIC_NUM_DEVICES,
+				   sizeof(*elliptic_devices), GFP_KERNEL);
+	if (!elliptic_devices) {
 		err = -ENOMEM;
-		EL_PRINT_E("elliptic_devices creation failed");
-		goto fail;
+		goto cleanup_devices;
 	}
-
-
-	for (i = 0; i < ELLIPTIC_NUM_DEVICES; ++i) {
-		if (elliptic_device_initialize(&elliptic_devices[i], i,
-			elliptic_class)) {
-			devices_to_destroy = i;
-			EL_PRINT_E("elliptic device initialize failed %d", i);
-			goto fail;
-		}
-
-		if (elliptic_data_initialize(&elliptic_devices[i].el_data,
-			ELLIPTIC_DATA_FIFO_SIZE, ELLIPTIC_WAKEUP_TIMEOUT, i)) {
-			EL_PRINT_E("elliptic data initialize failed failed %d", i);
-			goto fail;
-		}
-	}
-
-	if (elliptic_initialize_sysfs())
-		goto fail;
-
-	if (elliptic_data_io_initialize())
-		goto fail;
-
-	if (elliptic_userspace_io_driver_init())
-		goto fail;
-
-
-	if (elliptic_userspace_ctrl_driver_init())
-		goto fail;
-
 	wake_source = wakeup_source_register(NULL, "elliptic_wake_source");
-	if (wake_source == NULL) {
-		EL_PRINT_E("wake_source register failed");
-		goto fail;
+	if (!wake_source) {
+		err = -ENOMEM;
+		goto cleanup_devices;
 	}
+	for (i = 0; i < ELLIPTIC_NUM_DEVICES; i++) {
+		err = elliptic_data_initialize(&elliptic_devices[i].el_data,
+			ELLIPTIC_DATA_FIFO_SIZE, ELLIPTIC_WAKEUP_TIMEOUT, i);
+		if (err)
+			goto cleanup_devices;
+		err = elliptic_device_initialize(&elliptic_devices[i], i, elliptic_class);
+		if (err) {
+			elliptic_data_cleanup(&elliptic_devices[i].el_data);
+			goto cleanup_devices;
+		}
+		devices_ready++;
+	}
+	err = elliptic_initialize_sysfs();
+	if (err)
+		goto cleanup_devices;
+	err = elliptic_data_io_initialize();
+	if (err)
+		goto cleanup_sysfs;
+	err = elliptic_userspace_io_driver_init();
+	if (err)
+		goto cleanup_data_io;
+	err = elliptic_userspace_ctrl_driver_init();
+	if (err)
+		goto cleanup_user_io;
 
 #ifdef ELLIPTIC_LOAD_CALIBRATION_DATA_FROM_FILESYSTEM
 	/* Code to send calibration to engine */
@@ -783,24 +765,26 @@ int __init elliptic_driver_init(void)
 			elliptic_send_calibration_to_engine(calib_data_size);
 	}
 #endif
-	EL_PRINT_I("elliptic_class creation name %s", elliptic_class->name);
-
 	return 0;
-
-fail:
-	elliptic_driver_cleanup(devices_to_destroy);
+cleanup_user_io:
+	elliptic_userspace_io_driver_exit();
+cleanup_data_io:
+	elliptic_data_io_cleanup();
+cleanup_sysfs:
+	elliptic_cleanup_sysfs();
+cleanup_devices:
+	elliptic_driver_cleanup(devices_ready);
 	return err;
 }
 
 
 void elliptic_driver_exit(void)
 {
-	wakeup_source_unregister(wake_source);
-
+	elliptic_userspace_ctrl_driver_exit();
+	elliptic_userspace_io_driver_exit();
+	elliptic_data_io_cleanup();
 	elliptic_cleanup_sysfs();
 	elliptic_driver_cleanup(ELLIPTIC_NUM_DEVICES);
-	elliptic_userspace_io_driver_exit();
-	elliptic_userspace_ctrl_driver_exit();
 }
 
 MODULE_AUTHOR("Elliptic Labs");

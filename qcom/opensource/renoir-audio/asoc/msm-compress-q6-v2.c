@@ -30,7 +30,7 @@
 
 #include <sound/timer.h>
 #include <sound/tlv.h>
-#include <sound/compress_params.h>
+#include <sound/renoir-compress.h>
 #include <sound/compress_offload.h>
 #include <sound/compress_driver.h>
 
@@ -461,7 +461,7 @@ static int msm_compr_send_buffer(struct msm_compr_audio *prtd)
 	int buffer_length;
 	uint64_t bytes_available;
 	struct audio_aio_write_param param;
-	struct snd_codec_metadata *buff_addr;
+	struct renoir_codec_metadata *buff_addr;
 
 	if (!atomic_read(&prtd->start)) {
 		pr_err("%s: stream is not in started state\n", __func__);
@@ -503,7 +503,7 @@ static int msm_compr_send_buffer(struct msm_compr_audio *prtd)
 	}
 	param.len	= buffer_length;
 	if (prtd->ts_header_offset) {
-		buff_addr = (struct snd_codec_metadata *)
+		buff_addr = (struct renoir_codec_metadata *)
 					(prtd->buffer + prtd->byte_offset);
 		param.len = buff_addr->length;
 		param.msw_ts = (uint32_t)
@@ -1722,7 +1722,7 @@ static int msm_compr_configure_dsp_for_playback
 	/* Bit-0 of flags represent timestamp mode */
 	/* reserved[1] is for flags */
 	if (prtd->codec_param.codec.reserved[1] & COMPRESSED_TIMESTAMP_FLAG)
-		prtd->ts_header_offset = sizeof(struct snd_codec_metadata);
+		prtd->ts_header_offset = sizeof(struct renoir_codec_metadata);
 	else
 		prtd->ts_header_offset = 0;
 
@@ -1866,7 +1866,7 @@ static int msm_compr_configure_dsp_for_capture(struct snd_compr_stream *cstream)
 	/* Bit-0 of flags represent timestamp mode */
 	/* reserved[1] is for flags */
 	if (prtd->codec_param.codec.reserved[1] & COMPRESSED_TIMESTAMP_FLAG)
-		prtd->ts_header_offset = sizeof(struct snd_codec_metadata);
+		prtd->ts_header_offset = sizeof(struct renoir_codec_metadata);
 	else
 		prtd->ts_header_offset = 0;
 

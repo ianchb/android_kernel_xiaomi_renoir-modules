@@ -4,6 +4,7 @@
  * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
+#include "q6_init.h"
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
@@ -105,7 +106,7 @@ static struct generic_get_data_ *generic_get_data;
 static DEFINE_MUTEX(kset_lock);
 static struct kset *audio_uevent_kset;
 
-static int q6core_init_uevent_kset(void)
+int __init q6core_uevent_init(void)
 {
 	int ret = 0;
 
@@ -124,7 +125,7 @@ done:
 	return ret;
 }
 
-static void q6core_destroy_uevent_kset(void)
+void q6core_uevent_exit(void)
 {
 	if (audio_uevent_kset) {
 		kset_unregister(audio_uevent_kset);
@@ -147,16 +148,17 @@ int q6core_init_uevent_data(struct audio_uevent_data *uevent_data, char *name)
 	if (!uevent_data || !name)
 		return ret;
 
-	ret = q6core_init_uevent_kset();
-	if (ret)
-		return ret;
+	kobject_init(&uevent_data->kobj, &uevent_data->ktype);
+	if (!audio_uevent_kset) {
+		kobject_put(&uevent_data->kobj);
+		return -ENODEV;
+	}
 
 	/* Set kset for kobject before initializing the kobject */
 	uevent_data->kobj.kset = audio_uevent_kset;
 
 	/* Initialize kobject and add it to kernel */
-	ret = kobject_init_and_add(&uevent_data->kobj, &uevent_data->ktype,
-					NULL, "%s", name);
+	ret = kobject_add(&uevent_data->kobj, NULL, "%s", name);
 	if (ret) {
 		pr_err("%s: error initializing uevent kernel object: %d",
 			__func__, ret);
@@ -508,7 +510,7 @@ static int32_t aprv2_core_fn_q(struct apr_client_data *data, void *priv)
 	return 0;
 }
 
-void ocm_core_open(void)
+static void ocm_core_open(void)
 {
 	if (q6core_lcl.core_handle_q == NULL)
 		q6core_lcl.core_handle_q = apr_register("ADSP", "CORE",
@@ -518,7 +520,7 @@ void ocm_core_open(void)
 		pr_err_ratelimited("%s: Unable to register CORE\n", __func__);
 }
 
-struct cal_block_data *cal_utils_get_cal_block_by_key(
+static struct cal_block_data *cal_utils_get_cal_block_by_key(
 		struct cal_type_data *cal_type, uint32_t key)
 {
 	struct list_head                *ptr, *next;
@@ -712,7 +714,7 @@ done:
 }
 EXPORT_SYMBOL(q6core_get_fwk_version_size);
 
-/**
+/*
  * q6core_get_avcs_version_per_service -
  *       to get api version of a particular service
  *
@@ -748,7 +750,7 @@ int q6core_get_avcs_api_version_per_service(uint32_t service_id)
 }
 EXPORT_SYMBOL(q6core_get_avcs_api_version_per_service);
 
-/**
+/*
  * q6core_get_avcs_avs_build_version_info - Get AVS build version information
  *
  * @build_major_version - pointer to build major version
@@ -2155,6 +2157,8 @@ static struct platform_driver q6core_driver = {
 
 int __init core_init(void)
 {
+	int ret;
+
 	memset(&q6core_lcl, 0, sizeof(struct q6core_str));
 	init_waitqueue_head(&q6core_lcl.bus_bw_req_wait);
 	init_waitqueue_head(&q6core_lcl.cmd_req_wait);
@@ -2166,19 +2170,25 @@ int __init core_init(void)
 	mutex_init(&q6core_lcl.cmd_lock);
 	mutex_init(&q6core_lcl.ver_lock);
 
-	q6core_init_cal_data();
-	q6core_init_uevent_kset();
-
-	return platform_driver_register(&q6core_driver);
+	ret = q6core_init_cal_data();
+	if (ret)
+		goto destroy_locks;
+	ret = platform_driver_register(&q6core_driver);
+	if (!ret)
+		return 0;
+	q6core_delete_cal_data();
+destroy_locks:
+	mutex_destroy(&q6core_lcl.ver_lock);
+	mutex_destroy(&q6core_lcl.cmd_lock);
+	return ret;
 }
 
 void core_exit(void)
 {
-	mutex_destroy(&q6core_lcl.cmd_lock);
-	mutex_destroy(&q6core_lcl.ver_lock);
-	q6core_delete_cal_data();
-	q6core_destroy_uevent_kset();
 	platform_driver_unregister(&q6core_driver);
+	q6core_delete_cal_data();
+	mutex_destroy(&q6core_lcl.ver_lock);
+	mutex_destroy(&q6core_lcl.cmd_lock);
 }
 MODULE_DESCRIPTION("ADSP core driver");
 MODULE_LICENSE("GPL v2");

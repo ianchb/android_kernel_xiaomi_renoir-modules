@@ -2,6 +2,7 @@
 /* Copyright (c) 2015-2021, The Linux Foundation. All rights reserved.
  */
 
+#include "audio_native_init.h"
 #include <linux/types.h>
 #include <audio/linux/msm_audio_alac.h>
 #include <linux/compat.h>

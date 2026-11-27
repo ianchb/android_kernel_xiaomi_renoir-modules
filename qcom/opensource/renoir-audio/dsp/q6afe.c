@@ -2,6 +2,7 @@
 /* Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
  * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
+#include "q6_init.h"
 #include <linux/slab.h>
 #include <linux/debugfs.h>
 #include <linux/kernel.h>
@@ -588,7 +589,7 @@ static int afe_get_cal_hw_delay(int32_t path,
 				struct audio_cal_hw_delay_entry *entry);
 static int remap_cal_data(struct cal_block_data *cal_block, int cal_index);
 
-/**
+/*
  * afe_register_ext_mclk_cb - register callback for external mclk
  *
  * @fn - external mclk callback function
@@ -1639,125 +1640,7 @@ int afe_get_port_type(u16 port_id)
 }
 EXPORT_SYMBOL(afe_get_port_type);
 
-int afe_sizeof_cfg_cmd(u16 port_id)
-{
-	int ret_size;
 
-	switch (port_id) {
-	case PRIMARY_I2S_RX:
-	case PRIMARY_I2S_TX:
-	case SECONDARY_I2S_RX:
-	case SECONDARY_I2S_TX:
-	case MI2S_RX:
-	case MI2S_TX:
-	case AFE_PORT_ID_PRIMARY_MI2S_RX:
-	case AFE_PORT_ID_PRIMARY_MI2S_TX:
-	case AFE_PORT_ID_QUATERNARY_MI2S_RX:
-	case AFE_PORT_ID_QUATERNARY_MI2S_TX:
-	case AFE_PORT_ID_QUINARY_MI2S_RX:
-	case AFE_PORT_ID_QUINARY_MI2S_TX:
-	case AFE_PORT_ID_SENARY_MI2S_RX:
-	case AFE_PORT_ID_SENARY_MI2S_TX:
-		ret_size = SIZEOF_CFG_CMD(afe_param_id_i2s_cfg);
-		break;
-	case AFE_PORT_ID_PRIMARY_META_MI2S_RX:
-	case AFE_PORT_ID_SECONDARY_META_MI2S_RX:
-		ret_size = SIZEOF_CFG_CMD(afe_param_id_meta_i2s_cfg);
-		break;
-	case HDMI_RX:
-	case HDMI_RX_MS:
-	case DISPLAY_PORT_RX:
-		ret_size =
-		SIZEOF_CFG_CMD(afe_param_id_hdmi_multi_chan_audio_cfg);
-		break;
-	case AFE_PORT_ID_PRIMARY_SPDIF_RX:
-	case AFE_PORT_ID_PRIMARY_SPDIF_TX:
-	case AFE_PORT_ID_SECONDARY_SPDIF_RX:
-	case AFE_PORT_ID_SECONDARY_SPDIF_TX:
-		ret_size =
-		SIZEOF_CFG_CMD(afe_param_id_spdif_cfg_v2);
-		break;
-	case SLIMBUS_0_RX:
-	case SLIMBUS_0_TX:
-	case SLIMBUS_1_RX:
-	case SLIMBUS_1_TX:
-	case SLIMBUS_2_RX:
-	case SLIMBUS_2_TX:
-	case SLIMBUS_3_RX:
-	case SLIMBUS_3_TX:
-	case SLIMBUS_4_RX:
-	case SLIMBUS_4_TX:
-	case SLIMBUS_5_RX:
-	case SLIMBUS_5_TX:
-	case SLIMBUS_6_RX:
-	case SLIMBUS_6_TX:
-	case SLIMBUS_7_RX:
-	case SLIMBUS_7_TX:
-	case SLIMBUS_8_RX:
-	case SLIMBUS_8_TX:
-	case SLIMBUS_9_RX:
-	case SLIMBUS_9_TX:
-		ret_size = SIZEOF_CFG_CMD(afe_param_id_slimbus_cfg);
-		break;
-	case VOICE_PLAYBACK_TX:
-	case VOICE2_PLAYBACK_TX:
-	case VOICE_RECORD_RX:
-	case VOICE_RECORD_TX:
-		ret_size = SIZEOF_CFG_CMD(afe_param_id_pseudo_port_cfg);
-		break;
-	case RT_PROXY_PORT_001_RX:
-	case RT_PROXY_PORT_001_TX:
-	case RT_PROXY_PORT_002_RX:
-	case RT_PROXY_PORT_002_TX:
-		ret_size = SIZEOF_CFG_CMD(afe_param_id_rt_proxy_port_cfg);
-		break;
-	case AFE_PORT_ID_USB_RX:
-	case AFE_PORT_ID_USB_TX:
-		ret_size = SIZEOF_CFG_CMD(afe_param_id_usb_audio_cfg);
-		break;
-	case AFE_PORT_ID_WSA_CODEC_DMA_RX_0:
-	case AFE_PORT_ID_WSA_CODEC_DMA_TX_0:
-	case AFE_PORT_ID_WSA_CODEC_DMA_RX_1:
-	case AFE_PORT_ID_WSA_CODEC_DMA_TX_1:
-	case AFE_PORT_ID_WSA_CODEC_DMA_TX_2:
-	case AFE_PORT_ID_VA_CODEC_DMA_TX_0:
-	case AFE_PORT_ID_VA_CODEC_DMA_TX_1:
-	case AFE_PORT_ID_VA_CODEC_DMA_TX_2:
-	case AFE_PORT_ID_RX_CODEC_DMA_RX_0:
-	case AFE_PORT_ID_TX_CODEC_DMA_TX_0:
-	case AFE_PORT_ID_RX_CODEC_DMA_RX_1:
-	case AFE_PORT_ID_TX_CODEC_DMA_TX_1:
-	case AFE_PORT_ID_RX_CODEC_DMA_RX_2:
-	case AFE_PORT_ID_TX_CODEC_DMA_TX_2:
-	case AFE_PORT_ID_RX_CODEC_DMA_RX_3:
-	case AFE_PORT_ID_TX_CODEC_DMA_TX_3:
-	case AFE_PORT_ID_RX_CODEC_DMA_RX_4:
-	case AFE_PORT_ID_TX_CODEC_DMA_TX_4:
-	case AFE_PORT_ID_RX_CODEC_DMA_RX_5:
-	case AFE_PORT_ID_TX_CODEC_DMA_TX_5:
-	case AFE_PORT_ID_RX_CODEC_DMA_RX_6:
-	case AFE_PORT_ID_RX_CODEC_DMA_RX_7:
-		ret_size = SIZEOF_CFG_CMD(afe_param_id_cdc_dma_cfg_t);
-		break;
-	case AFE_PORT_ID_PRIMARY_PCM_RX:
-	case AFE_PORT_ID_PRIMARY_PCM_TX:
-	case AFE_PORT_ID_SECONDARY_PCM_RX:
-	case AFE_PORT_ID_SECONDARY_PCM_TX:
-	case AFE_PORT_ID_TERTIARY_PCM_RX:
-	case AFE_PORT_ID_TERTIARY_PCM_TX:
-	case AFE_PORT_ID_QUATERNARY_PCM_RX:
-	case AFE_PORT_ID_QUATERNARY_PCM_TX:
-	case AFE_PORT_ID_QUINARY_PCM_RX:
-	case AFE_PORT_ID_QUINARY_PCM_TX:
-	case AFE_PORT_ID_SENARY_PCM_RX:
-	case AFE_PORT_ID_SENARY_PCM_TX:
-	default:
-		pr_debug("%s: default case 0x%x\n", __func__, port_id);
-		ret_size = SIZEOF_CFG_CMD(afe_param_id_pcm_cfg);
-		break;
-	}
-	return ret_size;
-}
 
 /**
  * afe_q6_interface_prepare -
@@ -3367,7 +3250,7 @@ done:
 	return;
 }
 
-/**
+/*
  * afe_send_cdc_dma_data_align -
  *		for sending codec dma data alignment
  *
@@ -4082,7 +3965,7 @@ done:
 	return ret;
 }
 
-void afe_send_cal(u16 port_id)
+static void afe_send_cal(u16 port_id)
 {
 	int ret;
 
@@ -4562,7 +4445,7 @@ static int afe_send_bank_selection_clip(
 		__func__, ret);
 	return ret;
 }
-int afe_send_aanc_version(
+static int afe_send_aanc_version(
 	struct afe_param_id_cdc_aanc_version *version_cfg)
 {
 	struct param_hdr_v3 param_hdr;
@@ -5051,7 +4934,7 @@ int afe_send_slot_mapping_cfg(
 	return ret;
 }
 
-int afe_send_slot_mapping_cfg_v2(
+static int afe_send_slot_mapping_cfg_v2(
 	struct afe_param_id_slot_mapping_cfg_v2 *slot_mapping_cfg,
 	u16 port_id)
 {
@@ -5467,7 +5350,7 @@ int afe_port_send_afe_limiter_param(u16 port_id,
 }
 EXPORT_SYMBOL(afe_port_send_afe_limiter_param);
 
-int afe_port_send_usb_dev_param(u16 port_id, union afe_port_config *afe_config)
+static int afe_port_send_usb_dev_param(u16 port_id, union afe_port_config *afe_config)
 {
 	struct afe_param_id_usb_audio_dev_params usb_dev;
 	struct afe_param_id_usb_audio_dev_lpcm_fmt lpcm_fmt;
@@ -6886,7 +6769,7 @@ static int __afe_port_start(u16 port_id, union afe_port_config *afe_config,
 	ret = afe_send_cmd_port_start(port_id);
 #if defined(CONFIG_TARGET_PRODUCT_LISA) || defined(CONFIG_TARGET_PRODUCT_MONA) || defined(CONFIG_TARGET_PRODUCT_ZIJIN) || defined(CONFIG_TARGET_PRODUCT_TAOYAO) || defined(CONFIG_TARGET_PRODUCT_REDWOOD)
 #else
-#if CONFIG_MSM_CSPL
+#if IS_ENABLED(CONFIG_MSM_CSPL)
 	if (ret == 0)
 		crus_afe_port_start(port_id);
 #endif
@@ -6931,7 +6814,7 @@ int afe_port_start(u16 port_id, union afe_port_config *afe_config,
 }
 EXPORT_SYMBOL(afe_port_start);
 
-/**
+/*
  * afe_port_start_v2 - to configure AFE session with
  * specified port configuration and encoder /decoder params
  *
@@ -6968,7 +6851,7 @@ int afe_port_start_v2(u16 port_id, union afe_port_config *afe_config,
 }
 EXPORT_SYMBOL(afe_port_start_v2);
 
-/**
+/*
  * afe_port_start_v3 - to configure AFE session with
  * specified port configuration and encoder /decoder params
  *
@@ -10110,7 +9993,7 @@ int afe_close(int port_id)
 
 #if defined(CONFIG_TARGET_PRODUCT_LISA) || defined(CONFIG_TARGET_PRODUCT_MONA) || defined(CONFIG_TARGET_PRODUCT_ZIJIN) || defined(CONFIG_TARGET_PRODUCT_TAOYAO) || defined(CONFIG_TARGET_PRODUCT_REDWOOD)
 #else
-#if CONFIG_MSM_CSPL
+#if IS_ENABLED(CONFIG_MSM_CSPL)
 	crus_afe_port_close(port_id);
 #endif
 #endif
@@ -10266,7 +10149,7 @@ static int afe_get_clk_src(u16 port_id, char *clk_src)
 		return -EINVAL;
 	}
 
-	if (clkinfo_per_port[idx].clk_src_name == NULL)
+	if (!clkinfo_per_port[idx].clk_src_name[0])
 		return -EINVAL;
 	strlcpy(clk_src, clkinfo_per_port[idx].clk_src_name,
 				CLK_SRC_NAME_MAX);
@@ -10773,7 +10656,7 @@ int afe_set_lpass_clock_v2(u16 port_id, struct afe_clk_set *cfg)
 		return -EINVAL;
 	}
 
-	if (clk_src_name != NULL) {
+	{
 		if (cfg->clk_freq_in_hz % AFE_SAMPLING_RATE_8KHZ) {
 			if (clk_src_name[CLK_SRC_FRACT] != NULL)
 				ret = afe_set_source_clk(port_id,
@@ -11347,7 +11230,7 @@ done:
 	return ret;
 }
 
-/**
+/*
  * afe_get_sp_rx_tmax_xmax_logging_data -
  *       command to get excursion logging data from DSP
  *
@@ -11718,7 +11601,7 @@ static int get_cal_type_index(int32_t cal_type)
 	return ret;
 }
 
-int afe_alloc_cal(int32_t cal_type, size_t data_size,
+static int afe_alloc_cal(int32_t cal_type, size_t data_size,
 						void *data)
 {
 	int				ret = 0;
@@ -13074,20 +12957,22 @@ int __init afe_init(void)
 	init_waitqueue_head(&this_afe.lpass_core_hw_wait);
 	init_waitqueue_head(&this_afe.clk_wait);
 	wl.ws = wakeup_source_register(NULL, "spkr-prot");
-	if (!wl.ws)
-		return -ENOMEM;
+	if (!wl.ws) {
+		ret = -ENOMEM;
+		goto destroy_locks;
+	}
 	for (i = 0; i < MAX_LSM_SESSIONS; i++)
 		this_afe.lsm_afe_ports[i] = 0xffff;
 	ret = afe_init_cal_data();
 	if (ret)
-		pr_err("%s: could not init cal data! %d\n", __func__, ret);
+		goto unregister_wakeup;
 
 	config_debug_fs_init();
 
 	this_afe.uevent_data = kzalloc(sizeof(*(this_afe.uevent_data)), GFP_KERNEL);
 	if (!this_afe.uevent_data) {
-		wakeup_source_unregister(wl.ws);
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto cleanup_cal;
 	}
 
 	/*
@@ -13095,20 +12980,41 @@ int __init afe_init(void)
 	 * before initializing the kobject.
 	 */
 	this_afe.uevent_data->ktype.release = afe_release_uevent_data;
-	q6core_init_uevent_data(this_afe.uevent_data, "q6afe_uevent");
+	ret = q6core_init_uevent_data(this_afe.uevent_data, "q6afe_uevent");
+	if (ret) {
+		this_afe.uevent_data = NULL;
+		goto cleanup_cal;
+	}
 
 	INIT_WORK(&this_afe.afe_dc_work, afe_notify_dc_presence_work_fn);
 	INIT_WORK(&this_afe.afe_spdif_work,
 		  afe_notify_spdif_fmt_update_work_fn);
 
 	this_afe.event_notifier.notifier_call  = afe_aud_event_notify;
-	msm_aud_evt_blocking_register_client(&this_afe.event_notifier);
-
-	return 0;
+	ret = msm_aud_evt_blocking_register_client(&this_afe.event_notifier);
+	if (!ret)
+		return 0;
+	q6core_destroy_uevent_data(this_afe.uevent_data);
+	this_afe.uevent_data = NULL;
+cleanup_cal:
+	config_debug_fs_exit();
+	afe_delete_cal_data();
+unregister_wakeup:
+	wakeup_source_unregister(wl.ws);
+	wl.ws = NULL;
+destroy_locks:
+	mutex_destroy(&this_afe.afe_clk_lock);
+	mutex_destroy(&this_afe.afe_apr_lock);
+	mutex_destroy(&this_afe.afe_cmd_lock);
+	return ret;
 }
 
 void afe_exit(void)
 {
+	msm_aud_evt_blocking_unregister_client(&this_afe.event_notifier);
+	cancel_work_sync(&this_afe.afe_dc_work);
+	cancel_work_sync(&this_afe.afe_spdif_work);
+
 #ifdef CONFIG_SND_SOC_TFA9874_FOR_DAVI
 	afe_unmap_rtac_block(&this_afe.tfa_cal.map_data.map_handle);
 #endif /*CONFIG_SND_SOC_TFA9874_FOR_DAVI*/
@@ -13332,7 +13238,7 @@ static bool q6afe_is_afe_lsm_port(int port_id)
 	return false;
 }
 
-/**
+/*
  * afe_set_lsm_afe_port_id -
  *            Update LSM AFE port
  * idx: LSM port index

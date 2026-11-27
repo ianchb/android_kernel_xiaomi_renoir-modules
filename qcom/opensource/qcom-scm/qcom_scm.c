@@ -17,6 +17,7 @@
 #include <linux/clk.h>
 #include <linux/reset-controller.h>
 #include <linux/arm-smccc.h>
+#include <linux/overflow.h>
 
 #include "qcom_scm.h"
 
@@ -922,6 +923,70 @@ int qcom_scm_assign_mem(phys_addr_t mem_addr, size_t mem_sz,
 	return 0;
 }
 EXPORT_SYMBOL(qcom_scm_assign_mem);
+
+/* ADSP_HEAP is VMID 0x25: the old 32-bit owner mask cannot represent it. */
+int qcom_scm_assign_mem_vmids(phys_addr_t address, size_t size,
+			    const u32 *source, unsigned int source_count,
+			    const struct qcom_scm_vmperm *dest,
+			    unsigned int dest_count)
+{
+	struct qcom_scm_current_perm_info *next;
+	struct qcom_scm_mem_map_info *region;
+	size_t source_size, region_offset, dest_offset, dest_size, total;
+	phys_addr_t last;
+	dma_addr_t dma;
+	__le32 *owners;
+	void *buffer;
+	unsigned int i, j;
+	int ret;
+
+	if (!qcom_scm_is_available())
+		return -EPROBE_DEFER;
+	if (!source || !dest || !source_count || source_count > 64 ||
+	    !dest_count || dest_count > 64 || !size)
+		return -EINVAL;
+	if (check_add_overflow(address, (phys_addr_t)size - 1, &last))
+		return -EOVERFLOW;
+	for (i = 0; i < source_count; i++)
+		for (j = 0; j < i; j++)
+			if (source[i] == source[j])
+				return -EINVAL;
+	for (i = 0; i < dest_count; i++) {
+		if (dest[i].vmid < 0 || !dest[i].perm ||
+		    (dest[i].perm & ~QCOM_SCM_PERM_RWX))
+			return -EINVAL;
+		for (j = 0; j < i; j++)
+			if (dest[i].vmid == dest[j].vmid)
+				return -EINVAL;
+	}
+
+	source_size = source_count * sizeof(*owners);
+	region_offset = ALIGN(source_size, SZ_64);
+	dest_offset = region_offset + ALIGN(sizeof(*region), SZ_64);
+	dest_size = dest_count * sizeof(*next);
+	total = dest_offset + ALIGN(dest_size, SZ_64);
+	buffer = dma_alloc_coherent(__scm->dev, total, &dma, GFP_KERNEL);
+	if (!buffer)
+		return -ENOMEM;
+	memset(buffer, 0, total);
+	owners = buffer;
+	for (i = 0; i < source_count; i++)
+		owners[i] = cpu_to_le32(source[i]);
+	region = buffer + region_offset;
+	region->mem_addr = cpu_to_le64(address);
+	region->mem_size = cpu_to_le64(size);
+	next = buffer + dest_offset;
+	for (i = 0; i < dest_count; i++) {
+		next[i].vmid = cpu_to_le32(dest[i].vmid);
+		next[i].perm = cpu_to_le32(dest[i].perm);
+	}
+	ret = __qcom_scm_assign_mem(__scm->dev, dma + region_offset,
+				    sizeof(*region), dma, source_size,
+				    dma + dest_offset, dest_size);
+	dma_free_coherent(__scm->dev, total, buffer, dma);
+	return ret > 0 ? -EIO : ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_assign_mem_vmids);
 
 /**
  * qcom_scm_ocmem_lock_available() - is OCMEM lock/unlock interface available

@@ -3,6 +3,7 @@
  * Copyright (c) 2014-2017, 2020 The Linux Foundation. All rights reserved.
  */
 
+#include "audio_native_init.h"
 #include <audio/linux/msm_audio.h>
 #include <linux/compat.h>
 #include "q6audio_common.h"

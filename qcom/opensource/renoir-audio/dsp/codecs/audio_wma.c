@@ -16,6 +16,7 @@
  *
  */
 
+#include "audio_native_init.h"
 #include <linux/types.h>
 #include <audio/linux/msm_audio_wma.h>
 #include <linux/compat.h>

@@ -3,6 +3,7 @@
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
  * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
+#include "q6_init.h"
 #include <linux/slab.h>
 #include <linux/kthread.h>
 #include <linux/kernel.h>
@@ -11,7 +12,7 @@
 #include <linux/wait.h>
 #include <linux/mutex.h>
 
-#include <soc/qcom/socinfo.h>
+
 
 #include <dsp/msm_audio_ion.h>
 #include <dsp/q6audio-v2.h>
@@ -24,7 +25,7 @@
 #include <ipc/apr_tal.h>
 #include "adsp_err.h"
 #include <dsp/voice_mhi.h>
-#include <soc/qcom/secure_buffer.h>
+#include "renoir-secure-memory.h"
 
 #define TIMEOUT_MS 1000
 
@@ -284,7 +285,7 @@ static void voice_set_cvp_handle(struct voice_data *v, u16 cvp_handle)
 	v->cvp_handle = cvp_handle;
 }
 
-char *voc_get_session_name(u32 session_id)
+static char *voc_get_session_name(u32 session_id)
 {
 	char *session_name = NULL;
 
@@ -918,7 +919,7 @@ static int voice_create_mvm_cvs_session(struct voice_data *v)
 	struct cvs_create_full_ctl_session_cmd cvs_full_ctl_cmd;
 	struct mvm_attach_stream_cmd attach_stream_cmd;
 	void *apr_mvm, *apr_cvs, *apr_cvp;
-	u16 mvm_handle, cvs_handle, cvp_handle;
+	u16 mvm_handle, cvs_handle;
 
 	if (v == NULL) {
 		pr_err("%s: v is NULL\n", __func__);
@@ -934,7 +935,6 @@ static int voice_create_mvm_cvs_session(struct voice_data *v)
 	}
 	mvm_handle = voice_get_mvm_handle(v);
 	cvs_handle = voice_get_cvs_handle(v);
-	cvp_handle = voice_get_cvp_handle(v);
 
 	pr_debug("%s: mvm_hdl=%d, cvs_hdl=%d\n", __func__,
 		mvm_handle, cvs_handle);
@@ -1258,9 +1258,9 @@ static int voice_unmap_cal_block(struct voice_data *v, int cal_index)
 {
 	int result = 0;
 	struct cal_block_data *cal_block;
-	int dest_perms[1] = {PERM_READ | PERM_WRITE | PERM_EXEC};
-	int source_vm[2] = {VMID_LPASS, VMID_ADSP_HEAP};
-	int dest_vm[1] = {VMID_HLOS};
+	int dest_perms[1] = {QCOM_SCM_PERM_READ | QCOM_SCM_PERM_WRITE | QCOM_SCM_PERM_EXEC};
+	u32 source_vm[2] = {AUDIO_VMID_LPASS, AUDIO_VMID_ADSP_HEAP};
+	int dest_vm[1] = {AUDIO_VMID_HLOS};
 
 	if (common.cal_data[cal_index] == NULL) {
 		pr_err("%s: Cal type is NULL, index %d!\n",
@@ -1302,11 +1302,11 @@ static int voice_unmap_cal_block(struct voice_data *v, int cal_index)
 			result = -EINVAL;
 			goto unlock;
 		}
-		result = hyp_assign_phys(cal_block->cal_data.paddr,
+		result = audio_assign_phys(cal_block->cal_data.paddr,
 					 cal_block->map_data.map_size,
 					 source_vm, 2, dest_vm, dest_perms, 1);
 		if (result < 0) {
-			pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%pK size = %d\n",
+			pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%llx size = %zu\n",
 				__func__, result, cal_block->cal_data.paddr,
 				cal_block->map_data.map_size);
 			cal_block->map_data.q6map_handle = 0;
@@ -1332,9 +1332,9 @@ static int voice_destroy_mvm_cvs_session(struct voice_data *v)
 	void *apr_mvm, *apr_cvs;
 	u16 mvm_handle, cvs_handle;
 	struct cal_block_data *cal_block;
-	int dest_perms[1] = {PERM_READ | PERM_WRITE | PERM_EXEC};
-	int source_vm[2] = {VMID_LPASS, VMID_ADSP_HEAP};
-	int dest_vm[1] = {VMID_HLOS};
+	int dest_perms[1] = {QCOM_SCM_PERM_READ | QCOM_SCM_PERM_WRITE | QCOM_SCM_PERM_EXEC};
+	u32 source_vm[2] = {AUDIO_VMID_LPASS, AUDIO_VMID_ADSP_HEAP};
+	int dest_vm[1] = {AUDIO_VMID_HLOS};
 
 	if (v == NULL) {
 		pr_err("%s: v is NULL\n", __func__);
@@ -1538,12 +1538,12 @@ fail:
 				mutex_unlock(&common.cal_data[CVP_VOCPROC_CAL]->lock);
 				return -EINVAL;
 			}
-			result = hyp_assign_phys(
+			result = audio_assign_phys(
 					cal_block->cal_data.paddr,
 					cal_block->map_data.map_size,
 					source_vm, 2, dest_vm, dest_perms, 1);
 			if (result < 0) {
-				pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%pK size = %d\n",
+				pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%llx size = %zu\n",
 					__func__, result,
 					cal_block->cal_data.paddr,
 					cal_block->map_data.map_size);
@@ -2764,9 +2764,9 @@ static int voice_get_cal(struct cal_block_data **cal_block,
 			 int col_data_idx, int session_id)
 {
 	int ret = 0;
-	int dest_perms[2] = {PERM_READ | PERM_WRITE, PERM_READ | PERM_WRITE};
-	int source_vm[1] = {VMID_HLOS};
-	int dest_vm[2] = {VMID_LPASS, VMID_ADSP_HEAP};
+	int dest_perms[2] = {QCOM_SCM_PERM_READ | QCOM_SCM_PERM_WRITE, QCOM_SCM_PERM_READ | QCOM_SCM_PERM_WRITE};
+	u32 source_vm[1] = {AUDIO_VMID_HLOS};
+	int dest_vm[2] = {AUDIO_VMID_LPASS, AUDIO_VMID_ADSP_HEAP};
 	*cal_block = cal_utils_get_only_cal_block(
 		common.cal_data[cal_block_idx]);
 	if (*cal_block == NULL) {
@@ -2785,11 +2785,11 @@ static int voice_get_cal(struct cal_block_data **cal_block,
 			ret = -EINVAL;
 			goto done;
 		}
-		ret = hyp_assign_phys((*cal_block)->cal_data.paddr,
+		ret = audio_assign_phys((*cal_block)->cal_data.paddr,
 				      (*cal_block)->map_data.map_size,
 				      source_vm, 1, dest_vm, dest_perms, 2);
 		if (ret < 0) {
-			pr_err("%s: hyp_assign_phys failed ret = %d addr = 0x%pK size = %d\n",
+			pr_err("%s: hyp_assign_phys failed ret = %d addr = 0x%llx size = %zu\n",
 				__func__, ret, (*cal_block)->cal_data.paddr,
 				(*cal_block)->map_data.map_size);
 			ret = -EINVAL;
@@ -2859,7 +2859,7 @@ static int voice_send_cvs_register_cal_cmd(struct voice_data *v)
 	}
 
 	if (col_data->cal_data.size >= MAX_COL_INFO_SIZE) {
-		pr_err("%s: Invalid cal data size %d!\n",
+		pr_err("%s: Invalid cal data size %zu!\n",
 			__func__, col_data->cal_data.size);
 		ret = -EINVAL;
 		goto unlock;
@@ -3323,7 +3323,7 @@ static int voice_send_cvp_register_cal_cmd(struct voice_data *v)
 		 v->dev_rx.dev_id);
 
 	if (col_data->cal_data.size >= MAX_COL_INFO_SIZE) {
-		pr_err("%s: Invalid cal data size %d!\n",
+		pr_err("%s: Invalid cal data size %zu!\n",
 			__func__, col_data->cal_data.size);
 		ret = -EINVAL;
 		goto unlock;
@@ -3397,9 +3397,9 @@ static int voice_send_cvp_deregister_cal_cmd(struct voice_data *v)
 	int ret = 0;
 	int cal_index = CVP_VOCPROC_CAL;
 	struct cal_block_data *cal_block;
-	int dest_perms[1] = {PERM_READ | PERM_WRITE | PERM_EXEC};
-	int source_vm[2] = {VMID_LPASS, VMID_ADSP_HEAP};
-	int dest_vm[1] = {VMID_HLOS};
+	int dest_perms[1] = {QCOM_SCM_PERM_READ | QCOM_SCM_PERM_WRITE | QCOM_SCM_PERM_EXEC};
+	u32 source_vm[2] = {AUDIO_VMID_LPASS, AUDIO_VMID_ADSP_HEAP};
+	int dest_vm[1] = {AUDIO_VMID_HLOS};
 
 	memset(&cvp_dereg_cal_cmd, 0, sizeof(cvp_dereg_cal_cmd));
 
@@ -3463,11 +3463,11 @@ static int voice_send_cvp_deregister_cal_cmd(struct voice_data *v)
 			ret = -EINVAL;
 			goto done;
 		}
-		ret = hyp_assign_phys(cal_block->cal_data.paddr,
+		ret = audio_assign_phys(cal_block->cal_data.paddr,
 				      cal_block->map_data.map_size,
 				      source_vm, 2, dest_vm, dest_perms, 1);
 		if (ret < 0) {
-			pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%pK size = %d\n",
+			pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%llx size = %zu\n",
 				__func__, ret, cal_block->cal_data.paddr,
 				cal_block->map_data.map_size);
 			ret = -EINVAL;
@@ -3527,7 +3527,7 @@ static int voice_send_cvp_register_vol_cal_cmd(struct voice_data *v)
 	}
 
 	if (col_data->cal_data.size >= MAX_COL_INFO_SIZE) {
-		pr_err("%s: Invalid cal data size %d!\n",
+		pr_err("%s: Invalid cal data size %zu!\n",
 			__func__, col_data->cal_data.size);
 		ret = -EINVAL;
 		goto unlock;
@@ -6696,7 +6696,7 @@ uint8_t voc_get_tty_mode(uint32_t session_id)
 }
 EXPORT_SYMBOL(voc_get_tty_mode);
 
-/**
+/*
  * voc_set_pp_enable -
  *       Command to set PP for voice module
  *
@@ -7239,9 +7239,9 @@ int voc_disable_device(uint32_t session_id)
 	struct voice_data *v = voice_get_session(session_id);
 	int ret = 0, result = 0;
 	struct cal_block_data *cal_block;
-	int dest_perms[1] = {PERM_READ | PERM_WRITE | PERM_EXEC};
-	int source_vm[2] = {VMID_LPASS, VMID_ADSP_HEAP};
-	int dest_vm[1] = {VMID_HLOS};
+	int dest_perms[1] = {QCOM_SCM_PERM_READ | QCOM_SCM_PERM_WRITE | QCOM_SCM_PERM_EXEC};
+	u32 source_vm[2] = {AUDIO_VMID_LPASS, AUDIO_VMID_ADSP_HEAP};
+	int dest_vm[1] = {AUDIO_VMID_HLOS};
 
 	if (v == NULL) {
 		pr_err("%s: v is NULL\n", __func__);
@@ -7294,12 +7294,12 @@ fail:
 				mutex_unlock(&common.cal_data[CVP_VOCPROC_CAL]->lock);
 				goto done;
 			}
-			result = hyp_assign_phys(
+			result = audio_assign_phys(
 					cal_block->cal_data.paddr,
 					cal_block->map_data.map_size,
 					source_vm, 2, dest_vm, dest_perms, 1);
 			if (result < 0) {
-				pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%pK size = %d\n",
+				pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%llx size = %zu\n",
 					__func__,
 					result,
 					cal_block->cal_data.paddr,
@@ -7622,7 +7622,7 @@ fail:
 }
 EXPORT_SYMBOL(voc_start_voice_call);
 
-/**
+/*
  * voc_set_ext_ec_ref_port_id -
  *       Set EC ref port id
  *
@@ -7667,7 +7667,7 @@ int voc_get_ext_ec_ref_port_id(void)
 }
 EXPORT_SYMBOL(voc_get_ext_ec_ref_port_id);
 
-/**
+/*
  * voc_register_mvs_cb -
  *       Update callback info for mvs
  *
@@ -7705,7 +7705,7 @@ void voc_register_dtmf_rx_detection_cb(dtmf_rx_det_cb_fn dtmf_rx_ul_cb,
 }
 EXPORT_SYMBOL(voc_register_dtmf_rx_detection_cb);
 
-/**
+/*
  * voc_config_vocoder -
  *       Update config for mvs params.
  */
@@ -8651,7 +8651,7 @@ done:
 	return rc;
 }
 
-/**
+/*
  * voc_send_cvp_start_vocpcm -
  *       command to start voice hpcm
  *
@@ -8809,7 +8809,7 @@ done:
 }
 EXPORT_SYMBOL(voc_send_cvp_stop_vocpcm);
 
-/**
+/*
  * voc_send_cvp_map_vocpcm_memory -
  *       command to map memory for voice hpcm
  *
@@ -10182,7 +10182,7 @@ done:
 	return ret;
 }
 
-/**
+/*
  * voc_get_fnn_source_tracking - retrieves source track data.
  *
  * @sourceTrackingData: pointer to be updated with source track data.
@@ -10485,15 +10485,22 @@ int __init voice_init(void)
 	mutex_init(&common.common_lock);
 
 	common.uevent_data = kzalloc(sizeof(*(common.uevent_data)), GFP_KERNEL);
-	if (!common.uevent_data)
+	if (!common.uevent_data) {
+		mutex_destroy(&common.common_lock);
 		return -ENOMEM;
+	}
 
 	/*
 	 * Set release function to cleanup memory related to kobject
 	 * before initializing the kobject.
 	 */
 	common.uevent_data->ktype.release = voc_release_uevent_data;
-	q6core_init_uevent_data(common.uevent_data, "q6voice_uevent");
+	rc = q6core_init_uevent_data(common.uevent_data, "q6voice_uevent");
+	if (rc) {
+		common.uevent_data = NULL;
+		mutex_destroy(&common.common_lock);
+		return rc;
+	}
 	common.mic_break_enable = false;
 
 	/* Initialize session id with vsid */
@@ -10546,8 +10553,15 @@ int __init voice_init(void)
 		mutex_init(&common.voice[i].lock);
 	}
 
-	if (voice_init_cal_data())
-		pr_err("%s: Could not init cal data!\n", __func__);
+	rc = voice_init_cal_data();
+	if (rc) {
+		q6core_destroy_uevent_data(common.uevent_data);
+		common.uevent_data = NULL;
+		for (i = 0; i < MAX_VOC_SESSIONS; i++)
+			mutex_destroy(&common.voice[i].lock);
+		mutex_destroy(&common.common_lock);
+		return rc;
+	}
 
 	if (rc == 0) {
 		module_initialized = true;
@@ -10562,6 +10576,10 @@ int __init voice_init(void)
 void voice_exit(void)
 {
 	int i;
+
+	module_initialized = false;
+	for (i = 0; i < MAX_VOC_SESSIONS; i++)
+		cancel_work_sync(&common.voice[i].voice_mic_break_work);
 	q6core_destroy_uevent_data(common.uevent_data);
 	voice_delete_cal_data();
 	free_cal_map_table();

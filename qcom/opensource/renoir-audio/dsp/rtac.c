@@ -3,6 +3,7 @@
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
  */
 
+#include "q6_init.h"
 #include <linux/fs.h>
 #include <linux/module.h>
 #include <linux/miscdevice.h>
@@ -133,7 +134,7 @@ done:
 	return result;
 }
 
-int rtac_allocate_cal_buffer(uint32_t cal_type)
+static int rtac_allocate_cal_buffer(uint32_t cal_type)
 {
 	int result = 0;
 	size_t len;
@@ -175,7 +176,7 @@ done:
 	return result;
 }
 
-int rtac_free_cal_buffer(uint32_t cal_type)
+static int rtac_free_cal_buffer(uint32_t cal_type)
 {
 	int result = 0;
 
@@ -210,7 +211,7 @@ done:
 	return result;
 }
 
-int rtac_map_cal_buffer(uint32_t cal_type)
+static int rtac_map_cal_buffer(uint32_t cal_type)
 {
 	int result = 0;
 
@@ -260,7 +261,7 @@ done:
 	return result;
 }
 
-int rtac_unmap_cal_buffer(uint32_t cal_type)
+static int rtac_unmap_cal_buffer(uint32_t cal_type)
 {
 	int result = 0;
 
@@ -358,7 +359,7 @@ done:
 
 
 /* ADM Info */
-void add_popp(u32 dev_idx, u32 port_id, u32 popp_id)
+static void add_popp(u32 dev_idx, u32 port_id, u32 popp_id)
 {
 	u32 i = 0;
 
@@ -732,7 +733,7 @@ bool rtac_make_adm_callback(uint32_t *payload, u32 payload_size)
 	return true;
 }
 
-int send_adm_apr(void *buf, u32 opcode)
+static int send_adm_apr(void *buf, u32 opcode)
 {
 	s32	result;
 	u32	user_buf_size = 0;
@@ -970,7 +971,7 @@ bool rtac_make_asm_callback(u32 session_id, uint32_t *payload,
 	return true;
 }
 
-int send_rtac_asm_apr(void *buf, u32 opcode)
+static int send_rtac_asm_apr(void *buf, u32 opcode)
 {
 	s32 result;
 	u32 user_buf_size = 0;
@@ -1533,7 +1534,7 @@ bool rtac_make_voice_callback(u32 mode, uint32_t *payload, u32 payload_size)
 	return true;
 }
 
-int send_voice_apr(u32 mode, void *buf, u32 opcode)
+static int send_voice_apr(u32 mode, void *buf, u32 opcode)
 {
 	s32 result;
 	u32 user_buf_size = 0;
@@ -2012,7 +2013,7 @@ int __init rtac_init(void)
 	rtac_asm_buffer = kzalloc(
 		rtac_cal[ASM_RTAC_CAL].map_data.map_size, GFP_KERNEL);
 	if (rtac_asm_buffer == NULL) {
-		kzfree(rtac_adm_buffer);
+		kfree_sensitive(rtac_adm_buffer);
 		goto nomem;
 	}
 
@@ -2025,8 +2026,8 @@ int __init rtac_init(void)
 	rtac_afe_buffer = kzalloc(
 		rtac_cal[AFE_RTAC_CAL].map_data.map_size, GFP_KERNEL);
 	if (rtac_afe_buffer == NULL) {
-		kzfree(rtac_adm_buffer);
-		kzfree(rtac_asm_buffer);
+		kfree_sensitive(rtac_adm_buffer);
+		kfree_sensitive(rtac_asm_buffer);
 		goto nomem;
 	}
 
@@ -2043,17 +2044,17 @@ int __init rtac_init(void)
 	rtac_voice_buffer = kzalloc(
 		rtac_cal[VOICE_RTAC_CAL].map_data.map_size, GFP_KERNEL);
 	if (rtac_voice_buffer == NULL) {
-		kzfree(rtac_adm_buffer);
-		kzfree(rtac_asm_buffer);
-		kzfree(rtac_afe_buffer);
+		kfree_sensitive(rtac_adm_buffer);
+		kfree_sensitive(rtac_asm_buffer);
+		kfree_sensitive(rtac_afe_buffer);
 		goto nomem;
 	}
 
 	if (misc_register(&rtac_misc) != 0) {
-		kzfree(rtac_adm_buffer);
-		kzfree(rtac_asm_buffer);
-		kzfree(rtac_afe_buffer);
-		kzfree(rtac_voice_buffer);
+		kfree_sensitive(rtac_adm_buffer);
+		kfree_sensitive(rtac_asm_buffer);
+		kfree_sensitive(rtac_afe_buffer);
+		kfree_sensitive(rtac_voice_buffer);
 		goto nomem;
 	}
 
@@ -2065,10 +2066,10 @@ nomem:
 void rtac_exit(void)
 {
 	misc_deregister(&rtac_misc);
-	kzfree(rtac_adm_buffer);
-	kzfree(rtac_asm_buffer);
-	kzfree(rtac_afe_buffer);
-	kzfree(rtac_voice_buffer);
+	kfree_sensitive(rtac_adm_buffer);
+	kfree_sensitive(rtac_asm_buffer);
+	kfree_sensitive(rtac_afe_buffer);
+	kfree_sensitive(rtac_voice_buffer);
 	mutex_destroy(&rtac_voice_apr_mutex);
 	mutex_destroy(&rtac_voice_mutex);
 	mutex_destroy(&rtac_afe_apr_mutex);

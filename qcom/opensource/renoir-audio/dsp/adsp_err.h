@@ -6,6 +6,8 @@
 #ifndef __ADSP_ERR__
 #define __ADSP_ERR__
 
+#include <linux/types.h>
+
 int adsp_err_get_lnx_err_code(u32 adsp_error);
 
 char *adsp_err_get_err_str(u32 adsp_error);

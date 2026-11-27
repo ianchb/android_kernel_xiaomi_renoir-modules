@@ -2,6 +2,7 @@
 /* Copyright (c) 2016-2017, 2019-2021 The Linux Foundation. All rights reserved.
  */
 
+#include "audio_native_init.h"
 #include <linux/types.h>
 #include <audio/linux/msm_audio_g711_dec.h>
 #include <linux/compat.h>

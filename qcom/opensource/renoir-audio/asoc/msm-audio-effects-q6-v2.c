@@ -5,6 +5,7 @@
  */
 
 #include <linux/slab.h>
+#include <linux/module.h>
 #include <linux/ratelimit.h>
 #include <sound/compress_params.h>
 #include <audio/sound/devdep_params.h>
@@ -35,7 +36,7 @@ do {                                                                    \
 } while (0)
 
 
-/**
+/*
  * msm_audio_effects_is_effmodule_supp_in_top -
  *        Checks if given topology and module in effects
  *
@@ -98,7 +99,7 @@ int msm_audio_effects_enable_extn(struct audio_client *ac,
 	return rc;
 }
 
-/**
+/*
  * msm_audio_effects_virtualizer_handler -
  *        Audio effects handler for virtualizer
  *
@@ -282,7 +283,7 @@ EXPORT_SYMBOL(msm_audio_effects_virtualizer_handler);
  *        Audio effects handler for reverb
  *
  * @ac: audio client handle
- * @pbe: reverb params
+ * @reverb: reverb params
  * @values: values to be updated
  *
  * Return 0 on success or error on failure
@@ -1497,3 +1498,6 @@ int msm_audio_effects_volume_handler_v2(struct audio_client *ac,
 	return __msm_audio_effects_volume_handler(ac, vol, values, instance);
 }
 EXPORT_SYMBOL(msm_audio_effects_volume_handler_v2);
+
+MODULE_DESCRIPTION("Qualcomm APR audio effects shared provider");
+MODULE_LICENSE("GPL v2");

@@ -718,4 +718,9 @@ void afe_tdm_paired_rx_cfg_val(int intf_idx, int afe_port_id,
 int afe_paired_rx_tdm_port_ops(int intf_idx, bool enable, atomic_t *dai_group_ref);
 int afe_send_data(phys_addr_t buf_addr_p, u32 mem_map_handle, int bytes);
 
+int send_tfa_cal_apr(void *buf, int cmd_size, bool bRead);
+void send_tfa_cal_unmap_memory(void);
+int send_tfa_cal_in_band(void *buf, int cmd_size);
+int send_tfa_cal_set_bypass(void *buf, int cmd_size);
+int send_tfa_cal_set_tx_enable(void *buf, int cmd_size);
 #endif /* __Q6AFE_V2_H__ */

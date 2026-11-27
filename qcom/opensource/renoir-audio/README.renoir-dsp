@@ -1,0 +1,32 @@
+Renoir native DSP provider group
+
+q6_dlkm contains the complete selected QDSP6V2/AFE/ASM/voice/calibration and
+Elliptic graph. native_dlkm contains the selected legacy encoder/decoder
+devices. audio_effects_dlkm is their shared effects provider; the platform
+composite no longer owns a library also required by native DSP clients.
+Keep the actual vendor-provider dependency graph acyclic.
+
+The vendor compress extension header preserves the pinned 5.4 public codec
+IDs, timestamp flag and metadata layout. Generic ALSA and compress core
+headers are not shadowed or modified. Unused local helpers become private,
+and selected callers use native time64, compat and sensitive-free APIs.
+
+The audio-local secure-memory adapter calls the real external SCM provider's
+explicit owner-array interface. VMID 0x25 cannot fit the ACK wrapper's 32-bit
+owner mask; it must be marshalled intact, including when ownership returns
+to HLOS. No certified kernel export or core object layout is changed.
+
+The two aggregate initializers preserve the original service order, except
+that the shared q6audio kset now has an explicit lifetime before its AFE/voice
+children. Aggregate errors propagate and successful stages unwind in reverse.
+Q6 calibration initialization errors propagate. AFE unregisters its notifier
+and drains work before releasing its uevent object; voice work drains too.
+Q6 debugfs files are removed before buffers. Elliptic initializes data before
+publishing devices and unwinds only acquired resources on every failed stage.
+
+All three complete modules pass W=1/LTO/modpost/link/BTF and the joint
+permitted-KMI/provider/CRC audit. Separate ASan/UBSan tests execute production
+aggregate, Elliptic, kobject and SCM marshalling functions. These checks do
+not establish hardware operation. Native PCM/hostless, the ASoC machine and
+codec graph, cached imported-buffer DSP handoffs and remaining legacy leaf
+runtime ownership still require work before Android audio validation.

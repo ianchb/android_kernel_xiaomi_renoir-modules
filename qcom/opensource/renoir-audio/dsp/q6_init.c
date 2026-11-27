@@ -3,72 +3,61 @@
  * Copyright (c) 2017, 2019-2020 The Linux Foundation. All rights reserved.
  */
 
+#include <dsp/audio_service.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include "q6_init.h"
 
+static struct renoir_audio_services audio_q6_services;
+
+#define START_AUDIO_SERVICE(name) do { \
+	ret = renoir_audio_service_start(&audio_q6_services, name##_init, name##_exit); \
+	if (ret) { \
+		pr_err("%s: " #name " initialization failed: %d\n", __func__, ret); \
+		goto fail; \
+	} \
+} while (0)
+
 static int __init audio_q6_init(void)
 {
-	adsp_err_init();
-	audio_cal_init();
-	rtac_init();
-	adm_init();
-	afe_init();
-	spk_params_init();
-	q6asm_init();
-	q6lsm_init();
-	voice_init();
-	core_init();
-	audio_slimslave_init();
-	avtimer_init();
+	int ret;
+
+	START_AUDIO_SERVICE(adsp_err);
+	START_AUDIO_SERVICE(q6core_uevent);
+	START_AUDIO_SERVICE(audio_cal);
+	START_AUDIO_SERVICE(rtac);
+	START_AUDIO_SERVICE(adm);
+	START_AUDIO_SERVICE(afe);
+	START_AUDIO_SERVICE(spk_params);
+	START_AUDIO_SERVICE(q6asm);
+	START_AUDIO_SERVICE(q6lsm);
+	START_AUDIO_SERVICE(voice);
+	START_AUDIO_SERVICE(core);
+	START_AUDIO_SERVICE(audio_slimslave);
+	START_AUDIO_SERVICE(avtimer);
 #ifdef CONFIG_MSM_CSPL
-	crus_sp_init();
+	START_AUDIO_SERVICE(crus_sp);
 #endif
-/* for elus start */
 #ifdef CONFIG_ELUS_PROXIMITY
-	elliptic_driver_init();
+	START_AUDIO_SERVICE(elliptic_driver);
 #endif
-/* for elus end */
-	msm_mdf_init();
-	voice_mhi_init();
-/* for mius start */
+	START_AUDIO_SERVICE(msm_mdf);
+	START_AUDIO_SERVICE(voice_mhi);
 #ifdef CONFIG_MIUS_PROXIMITY
-	mius_driver_init();
+	START_AUDIO_SERVICE(mius_driver);
 #endif
-/* for mius end */
 	return 0;
+fail:
+	renoir_audio_services_stop(&audio_q6_services);
+	return ret;
 }
 
 static void __exit audio_q6_exit(void)
 {
-	msm_mdf_exit();
-#ifdef CONFIG_MSM_CSPL
-	crus_sp_exit();
-#endif
-	avtimer_exit();
-	audio_slimslave_exit();
-	core_exit();
-	voice_exit();
-	q6lsm_exit();
-	q6asm_exit();
-	afe_exit();
-	spk_params_exit();
-	adm_exit();
-	rtac_exit();
-	audio_cal_exit();
-/* for elus start */
-#ifdef CONFIG_ELUS_PROXIMITY
-	elliptic_driver_exit();
-#endif
-/* for elus end */
-	adsp_err_exit();
-	voice_mhi_exit();
-/* for mius start */
-#ifdef CONFIG_MIUS_PROXIMITY
-	mius_driver_exit();
-#endif
-/* for mius end */
+	renoir_audio_services_stop(&audio_q6_services);
 }
+
+#undef START_AUDIO_SERVICE
 
 module_init(audio_q6_init);
 module_exit(audio_q6_exit);

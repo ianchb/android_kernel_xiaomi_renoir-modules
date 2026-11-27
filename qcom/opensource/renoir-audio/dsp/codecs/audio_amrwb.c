@@ -6,6 +6,7 @@
  * Copyright (c) 2011-2017, 2021 The Linux Foundation. All rights reserved.
  */
 
+#include "audio_native_init.h"
 #include <linux/compat.h>
 #include <linux/types.h>
 #include "audio_utils_aio.h"

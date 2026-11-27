@@ -13,6 +13,8 @@ int q6lsm_init(void);
 int voice_init(void);
 int audio_cal_init(void);
 int core_init(void);
+int q6core_uevent_init(void);
+void q6core_uevent_exit(void);
 int rtac_init(void);
 #if IS_ENABLED(CONFIG_MSM_AVTIMER)
 int avtimer_init(void);
@@ -82,7 +84,7 @@ void q6asm_exit(void);
 
 /* for elus start */
 #ifdef CONFIG_ELUS_PROXIMITY
-int elliptic_driver_exit(void);
+void elliptic_driver_exit(void);
 #endif
 /* for elus end */
 /* for mius start */

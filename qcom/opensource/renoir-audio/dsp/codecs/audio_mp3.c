@@ -16,6 +16,7 @@
  *
  */
 
+#include "audio_native_init.h"
 #include "audio_utils_aio.h"
 
 static struct miscdevice audio_mp3_misc;

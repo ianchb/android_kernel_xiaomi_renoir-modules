@@ -1,4 +1,4 @@
-/**
+/*
  * Elliptic Labs
  */
 

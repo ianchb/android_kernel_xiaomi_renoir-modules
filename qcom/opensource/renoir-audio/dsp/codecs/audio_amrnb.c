@@ -16,6 +16,7 @@
  *
  */
 
+#include "audio_native_init.h"
 #include <linux/types.h>
 #include <linux/compat.h>
 #include "audio_utils_aio.h"
