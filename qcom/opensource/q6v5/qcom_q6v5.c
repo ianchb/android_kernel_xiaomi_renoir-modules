@@ -10,11 +10,32 @@
 #include <linux/platform_device.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/soc/qcom/smem.h>
 #include <linux/soc/qcom/smem_state.h>
 #include <linux/remoteproc.h>
 #include <linux/remoteproc/qcom_rproc_vendor.h>
 #include <linux/remoteproc/qcom_q6v5_renoir.h>
+
+static const char *qcom_q6v5_binding_name(struct device *dev,
+		const char *property, const char *name, const char *legacy)
+{
+	if (dev->of_node &&
+	    of_property_match_string(dev->of_node, property, name) < 0 &&
+	    of_property_match_string(dev->of_node, property, legacy) >= 0)
+		return legacy;
+
+	return name;
+}
+
+static int qcom_q6v5_binding_irq(struct platform_device *pdev,
+		const char *name, const char *legacy)
+{
+	return platform_get_irq_byname(pdev,
+		qcom_q6v5_binding_name(&pdev->dev, "interrupt-names",
+				     name, legacy));
+}
+
 
 #define Q6V5_PANIC_DELAY_MS	200
 
@@ -216,7 +237,7 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
 	init_completion(&q6v5->start_done);
 	init_completion(&q6v5->stop_done);
 
-	q6v5->wdog_irq = platform_get_irq_byname(pdev, "wdog");
+	q6v5->wdog_irq = qcom_q6v5_binding_irq(pdev, "wdog", "qcom,wdog");
 	if (q6v5->wdog_irq < 0)
 		return q6v5->wdog_irq;
 
@@ -229,7 +250,7 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
 		return ret;
 	}
 
-	q6v5->fatal_irq = platform_get_irq_byname(pdev, "fatal");
+	q6v5->fatal_irq = qcom_q6v5_binding_irq(pdev, "fatal", "qcom,err-fatal");
 	if (q6v5->fatal_irq < 0)
 		return q6v5->fatal_irq;
 
@@ -242,7 +263,7 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
 		return ret;
 	}
 
-	q6v5->ready_irq = platform_get_irq_byname(pdev, "ready");
+	q6v5->ready_irq = qcom_q6v5_binding_irq(pdev, "ready", "qcom,err-ready");
 	if (q6v5->ready_irq < 0)
 		return q6v5->ready_irq;
 
@@ -255,7 +276,7 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
 		return ret;
 	}
 
-	q6v5->handover_irq = platform_get_irq_byname(pdev, "handover");
+	q6v5->handover_irq = qcom_q6v5_binding_irq(pdev, "handover", "qcom,proxy-unvote");
 	if (q6v5->handover_irq < 0)
 		return q6v5->handover_irq;
 
@@ -269,7 +290,7 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
 	}
 	disable_irq(q6v5->handover_irq);
 
-	q6v5->stop_irq = platform_get_irq_byname(pdev, "stop-ack");
+	q6v5->stop_irq = qcom_q6v5_binding_irq(pdev, "stop-ack", "qcom,stop-ack");
 	if (q6v5->stop_irq < 0)
 		return q6v5->stop_irq;
 
@@ -282,7 +303,9 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
 		return ret;
 	}
 
-	q6v5->state = devm_qcom_smem_state_get(&pdev->dev, "stop", &q6v5->stop_bit);
+	q6v5->state = devm_qcom_smem_state_get(&pdev->dev,
+		qcom_q6v5_binding_name(&pdev->dev, "qcom,smem-state-names",
+				     "stop", "qcom,force-stop"), &q6v5->stop_bit);
 	if (IS_ERR(q6v5->state)) {
 		dev_err(&pdev->dev, "failed to acquire stop state\n");
 		return PTR_ERR(q6v5->state);

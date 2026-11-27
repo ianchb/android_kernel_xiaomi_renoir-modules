@@ -41,7 +41,11 @@ void qcom_add_glink_subdev(struct rproc *rproc, struct qcom_rproc_glink *glink,
 {
 	struct device *dev = &rproc->dev;
 
-	glink->node = of_get_child_by_name(dev->parent->of_node, "glink-edge");
+	glink->node = of_parse_phandle(dev->parent->of_node,
+				      "qcom,glink-edge", 0);
+	if (!glink->node)
+		glink->node = of_get_child_by_name(dev->parent->of_node,
+					      "glink-edge");
 	if (!glink->node)
 		return;
 
