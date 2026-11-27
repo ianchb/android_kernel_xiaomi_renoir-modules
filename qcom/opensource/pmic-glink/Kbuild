@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+RENOIR_VENDOR_INCLUDE ?= $(src)/../include
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+ccflags-y += -DCONFIG_QTI_PMIC_GLINK_MODULE=1 -DCONFIG_IPC_LOGGING=1
+obj-m += pmic_glink.o
