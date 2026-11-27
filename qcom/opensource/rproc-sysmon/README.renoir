@@ -1,0 +1,4 @@
+Source: matching ACK dafddb0e137a34c9727071ffd3bb0af9b1ccb3c3, drivers/remoteproc/.
+Adapt only vendor helper includes to the shared external contract.
+Core public remoteproc structures remain the certified ACK versions.
+The sysmon interface is real and has no disabled-core fallback.
