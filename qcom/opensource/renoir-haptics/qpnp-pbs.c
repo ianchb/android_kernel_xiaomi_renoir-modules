@@ -95,16 +95,17 @@ static struct qpnp_pbs *get_pbs_client_node(struct device_node *dev_node)
 	}
 
 	mutex_unlock(&pbs_list_lock);
-	return ERR_PTR(-EINVAL);
+	return ERR_PTR(-EPROBE_DEFER);
 }
 
 static int qpnp_pbs_wait_for_ack(struct qpnp_pbs *pbs, u8 bit_pos)
 {
 	int rc = 0;
-	u16 retries = 2000, dly = 1000;
+	unsigned int retries;
+	u16 dly = 1000;
 	u8 val;
 
-	while (retries--) {
+	for (retries = 0; retries < 2000; retries++) {
 		rc = qpnp_pbs_read(pbs, pbs->base +
 					PBS_CLIENT_SCRATCH2, &val, 1);
 		if (rc < 0) {
@@ -137,7 +138,7 @@ static int qpnp_pbs_wait_for_ack(struct qpnp_pbs *pbs, u8 bit_pos)
 		usleep_range(dly, dly + 100);
 	}
 
-	if (!retries) {
+	if (retries == 2000) {
 		pr_err("Timeout for PBS ACK/NACK for bit %d\n", bit_pos);
 		return -ETIMEDOUT;
 	}
@@ -145,7 +146,7 @@ static int qpnp_pbs_wait_for_ack(struct qpnp_pbs *pbs, u8 bit_pos)
 	return 0;
 }
 
-/**
+/*
  * qpnp_pbs_trigger_single_event - trigger PBS sequence which is connected
  * directly to SW_TRIGGER bit without using bitmap.
  *
@@ -184,7 +185,7 @@ int qpnp_pbs_trigger_single_event(struct device_node *dev_node)
 }
 EXPORT_SYMBOL(qpnp_pbs_trigger_single_event);
 
-/**
+/*
  * qpnp_pbs_trigger_event - Trigger the PBS RAM sequence
  *
  * Returns = 0 If the PBS RAM sequence executed successfully.
@@ -204,7 +205,7 @@ EXPORT_SYMBOL(qpnp_pbs_trigger_single_event);
 int qpnp_pbs_trigger_event(struct device_node *dev_node, u8 bitmap)
 {
 	struct qpnp_pbs *pbs;
-	int rc = 0;
+	int rc = 0, cleanup_rc;
 	u16 bit_pos = 0;
 	u8 val, mask  = 0;
 
@@ -219,7 +220,7 @@ int qpnp_pbs_trigger_event(struct device_node *dev_node, u8 bitmap)
 	pbs = get_pbs_client_node(dev_node);
 	if (IS_ERR_OR_NULL(pbs)) {
 		pr_err("Unable to find the PBS dev_node\n");
-		return -EINVAL;
+		return PTR_ERR(pbs);
 	}
 
 	mutex_lock(&pbs->pbs_lock);
@@ -314,11 +315,14 @@ int qpnp_pbs_trigger_event(struct device_node *dev_node, u8 bitmap)
 
 error:
 	/* Clear all the requested bitmap */
-	rc = qpnp_pbs_masked_write(pbs, pbs->base + PBS_CLIENT_SCRATCH1,
+	cleanup_rc = qpnp_pbs_masked_write(pbs, pbs->base + PBS_CLIENT_SCRATCH1,
 						bitmap, 0);
-	if (rc < 0)
+	if (cleanup_rc < 0) {
 		pr_err("Failed to clear %x reg bit rc=%d\n",
-					PBS_CLIENT_SCRATCH1, rc);
+					PBS_CLIENT_SCRATCH1, cleanup_rc);
+		if (!rc)
+			rc = cleanup_rc;
+	}
 out:
 	mutex_unlock(&pbs->pbs_lock);
 
@@ -374,6 +378,7 @@ static struct platform_driver qpnp_pbs_driver = {
 	.driver	= {
 		.name		= QPNP_PBS_DEV_NAME,
 		.of_match_table	= qpnp_pbs_match_table,
+		.suppress_bind_attrs = true,
 	},
 	.probe	= qpnp_pbs_probe,
 };
@@ -384,11 +389,7 @@ static int __init qpnp_pbs_init(void)
 }
 arch_initcall(qpnp_pbs_init);
 
-static void __exit qpnp_pbs_exit(void)
-{
-	return platform_driver_unregister(&qpnp_pbs_driver);
-}
-module_exit(qpnp_pbs_exit);
+MODULE_DEVICE_TABLE(of, qpnp_pbs_match_table);
 
 MODULE_DESCRIPTION("QPNP PBS DRIVER");
 MODULE_LICENSE("GPL v2");

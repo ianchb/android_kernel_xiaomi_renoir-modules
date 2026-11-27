@@ -531,6 +531,7 @@ struct haptics_chip {
 	bool				swr_slave_enabled;
 	bool				clamp_at_5v;
 	bool				hpwr_vreg_enabled;
+	bool				hpwr_voltage_voted;
 	bool				is_hv_haptics;
 	bool				hboost_enabled;
 };
@@ -652,7 +653,7 @@ static int haptics_masked_write(struct haptics_chip *chip,
 	int rc = 0;
 	u16 addr = base + offset;
 
-	regmap_update_bits(chip->regmap, addr, mask, val);
+	rc = regmap_update_bits(chip->regmap, addr, mask, val);
 	if (rc < 0)
 		dev_err(chip->dev, "update addr %d failed, rc=%d\n", addr, rc);
 
@@ -1467,7 +1468,8 @@ static int haptics_enable_hpwr_vreg(struct haptics_chip *chip, bool en)
 {
 	int rc;
 
-	if (chip->hpwr_vreg == NULL || chip->hpwr_vreg_enabled == en)
+	if (!chip->hpwr_vreg || (en && chip->hpwr_vreg_enabled) ||
+	    (!en && !chip->hpwr_vreg_enabled && !chip->hpwr_voltage_voted))
 		return 0;
 
 	if (en) {
@@ -1479,19 +1481,24 @@ static int haptics_enable_hpwr_vreg(struct haptics_chip *chip, bool en)
 			return rc;
 		}
 
+		chip->hpwr_voltage_voted = true;
 		rc = regulator_enable(chip->hpwr_vreg);
 		if (rc < 0) {
 			dev_err(chip->dev, "Enable hpwr failed, rc=%d\n",
 					rc);
-			regulator_set_voltage(chip->hpwr_vreg, 0, INT_MAX);
+			if (!regulator_set_voltage(chip->hpwr_vreg, 0, INT_MAX))
+				chip->hpwr_voltage_voted = false;
 			return rc;
 		}
+		chip->hpwr_vreg_enabled = true;
 	} else {
-		rc = regulator_disable(chip->hpwr_vreg);
-		if (rc < 0) {
-			dev_err(chip->dev, "Disable hpwr failed, rc=%d\n",
-					rc);
-			return rc;
+		if (chip->hpwr_vreg_enabled) {
+			rc = regulator_disable(chip->hpwr_vreg);
+			if (rc < 0) {
+				dev_err(chip->dev, "Disable hpwr failed, rc=%d\n", rc);
+				return rc;
+			}
+			chip->hpwr_vreg_enabled = false;
 		}
 
 		rc = regulator_set_voltage(chip->hpwr_vreg, 0, INT_MAX);
@@ -1500,10 +1507,10 @@ static int haptics_enable_hpwr_vreg(struct haptics_chip *chip, bool en)
 					rc);
 			return rc;
 		}
+		chip->hpwr_voltage_voted = false;
 	}
 
 	dev_dbg(chip->dev, "%s hpwr vreg\n", en ? "enabled" : "disabled");
-	chip->hpwr_vreg_enabled = en;
 	return 0;
 }
 
@@ -2537,7 +2544,7 @@ static int haptics_upload_effect(struct input_dev *dev,
 					effect->u.periodic.custom_len,
 					effect->u.periodic.magnitude);
 			if (rc < 0) {
-				dev_err(chip->dev, "Upload custom FIFO data failed\n",
+				dev_err(chip->dev, "Upload custom FIFO data failed, rc=%d\n",
 						rc);
 				return rc;
 			}
@@ -2548,7 +2555,7 @@ static int haptics_upload_effect(struct input_dev *dev,
 					effect->u.periodic.custom_len,
 					effect->u.periodic.magnitude);
 			if (rc < 0) {
-				dev_err(chip->dev, "Upload periodic effect failed\n",
+				dev_err(chip->dev, "Upload periodic effect failed, rc=%d\n",
 						rc);
 				return rc;
 			}
@@ -2635,7 +2642,7 @@ static int haptics_erase(struct input_dev *dev, int effect_id)
 
 	rc = haptics_enable_hpwr_vreg(chip, false);
 	if (rc < 0)
-		dev_err(chip->dev, "disable hpwr_vreg failed, rc=%d\n");
+		dev_err(chip->dev, "disable hpwr_vreg failed, rc=%d\n", rc);
 
 	return rc;
 }
@@ -2699,7 +2706,7 @@ static int haptics_store_cl_brake_settings(struct haptics_chip *chip)
 
 	rc = nvmem_cell_write(chip->cl_brake_nvmem, &val, sizeof(val));
 	if (rc < 0)
-		dev_err(chip->dev, "store RNAT/RCAL to SDAM failed, rc=%d\n");
+		dev_err(chip->dev, "store RNAT/RCAL to SDAM failed, rc=%d\n", rc);
 
 	return rc;
 }
@@ -3647,14 +3654,8 @@ static int haptics_create_debugfs(struct haptics_chip *chip)
 		goto exit;
 	}
 
-	file = debugfs_create_u32("fifo_empty_thresh", 0600, hap_dir,
+	debugfs_create_u32("fifo_empty_thresh", 0600, hap_dir,
 			&chip->config.fifo_empty_thresh);
-	if (IS_ERR(file)) {
-		rc = PTR_ERR(file);
-		dev_err(chip->dev, "create fifo_empty_thresh debugfs failed, rc=%d\n",
-				rc);
-		goto exit;
-	}
 
 	chip->debugfs_dir = hap_dir;
 	return 0;
@@ -3924,7 +3925,7 @@ static int haptics_parse_effects_dt(struct haptics_chip *chip)
 					&chip->effects[i]);
 		if (rc < 0) {
 			dev_err(chip->dev, "parse effect %d failed, rc=%d\n",
-					i);
+					i, rc);
 			of_node_put(child);
 			return rc;
 		}
@@ -4727,6 +4728,37 @@ static enum hrtimer_restart haptics_disable_hbst_timer(struct hrtimer *timer)
 	return HRTIMER_NORESTART;
 }
 
+static void haptics_put_pbs_node(void *data)
+{
+	of_node_put(data);
+}
+
+static void haptics_quiesce(void *data)
+{
+	struct haptics_chip *chip = data;
+	int rc;
+
+	mutex_lock(&chip->play.lock);
+	if (chip->play.pattern_src == FIFO &&
+	    atomic_read(&chip->play.fifo_status.is_busy)) {
+		atomic_set(&chip->play.fifo_status.cancelled, 1);
+		rc = haptics_stop_fifo_play(chip);
+	} else {
+		rc = haptics_enable_play(chip, false);
+	}
+	haptics_fifo_empty_irq_config(chip, false);
+	mutex_unlock(&chip->play.lock);
+	if (rc)
+		dev_err(chip->dev, "Stop play on teardown failed: %d\n", rc);
+	synchronize_irq(chip->fifo_empty_irq);
+	hrtimer_cancel(&chip->hbst_off_timer);
+	haptics_boost_vreg_enable(chip, false);
+	rc = haptics_enable_hpwr_vreg(chip, false);
+	if (rc)
+		dev_err(chip->dev, "Release hpwr on teardown failed: %d\n", rc);
+	haptics_module_enable(chip, false);
+}
+
 static int haptics_probe(struct platform_device *pdev)
 {
 	struct haptics_chip *chip;
@@ -4743,6 +4775,17 @@ static int haptics_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	chip->dev = &pdev->dev;
+	mutex_init(&chip->play.lock);
+	hrtimer_init(&chip->hbst_off_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+	chip->hbst_off_timer.function = haptics_disable_hbst_timer;
+
+	atomic_set(&chip->play.fifo_status.is_busy, 0);
+	atomic_set(&chip->play.fifo_status.written_done, 0);
+	atomic_set(&chip->play.fifo_status.cancelled, 0);
+	input_dev->name = "qcom-hv-haptics";
+	input_set_drvdata(input_dev, chip);
+	chip->input_dev = input_dev;
+
 	chip->regmap = dev_get_regmap(chip->dev->parent, NULL);
 	if (!chip->regmap) {
 		dev_err(chip->dev, "Get regmap failed\n");
@@ -4756,6 +4799,13 @@ static int haptics_probe(struct platform_device *pdev)
 	if (rc < 0) {
 		dev_err(chip->dev, "Parse device-tree failed, rc = %d\n", rc);
 		return rc;
+	}
+
+	if (chip->pbs_node) {
+		rc = devm_add_action_or_reset(chip->dev, haptics_put_pbs_node,
+					      chip->pbs_node);
+		if (rc)
+			return rc;
 	}
 
 	rc = haptics_init_custom_effect(chip);
@@ -4788,18 +4838,12 @@ static int haptics_probe(struct platform_device *pdev)
 		return rc;
 	}
 
-	mutex_init(&chip->play.lock);
 	disable_irq_nosync(chip->fifo_empty_irq);
 	chip->fifo_empty_irq_en = false;
-	hrtimer_init(&chip->hbst_off_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	chip->hbst_off_timer.function = haptics_disable_hbst_timer;
-
-	atomic_set(&chip->play.fifo_status.is_busy, 0);
-	atomic_set(&chip->play.fifo_status.written_done, 0);
-	atomic_set(&chip->play.fifo_status.cancelled, 0);
-	input_dev->name = "qcom-hv-haptics";
-	input_set_drvdata(input_dev, chip);
-	chip->input_dev = input_dev;
+	/* Registered input users are removed before this action and IRQ devres. */
+	rc = devm_add_action_or_reset(chip->dev, haptics_quiesce, chip);
+	if (rc)
+		return rc;
 
 	input_set_capability(input_dev, EV_FF, FF_CONSTANT);
 	input_set_capability(input_dev, EV_FF, FF_GAIN);
@@ -4829,7 +4873,7 @@ static int haptics_probe(struct platform_device *pdev)
 	if (rc < 0) {
 		dev_err(chip->dev, "register input device failed, rc=%d\n",
 				rc);
-		goto destroy_ff;
+		return rc;
 	}
 
 	dev_set_drvdata(chip->dev, chip);
@@ -4837,8 +4881,8 @@ static int haptics_probe(struct platform_device *pdev)
 	chip->hap_class.class_groups = hap_class_groups;
 	rc = class_register(&chip->hap_class);
 	if (rc < 0) {
-		dev_err(chip->dev, "register hap_class failed, rc=%d\n");
-		goto destroy_ff;
+		dev_err(chip->dev, "register hap_class failed, rc=%d\n", rc);
+		return rc;
 	}
 
 #ifdef CONFIG_DEBUG_FS
@@ -4847,23 +4891,16 @@ static int haptics_probe(struct platform_device *pdev)
 		dev_err(chip->dev, "Creating debugfs failed, rc=%d\n", rc);
 #endif
 	return 0;
-destroy_ff:
-	input_ff_destroy(chip->input_dev);
-	return rc;
 }
 
 static int haptics_remove(struct platform_device *pdev)
 {
 	struct haptics_chip *chip = dev_get_drvdata(&pdev->dev);
 
-	if (chip->pbs_node)
-		of_node_put(chip->pbs_node);
-
 	class_unregister(&chip->hap_class);
 #ifdef CONFIG_DEBUG_FS
 	debugfs_remove_recursive(chip->debugfs_dir);
 #endif
-	input_ff_destroy(chip->input_dev);
 	dev_set_drvdata(chip->dev, NULL);
 
 	return 0;
@@ -4889,7 +4926,7 @@ static int haptics_suspend(struct device *dev)
 
 		rc = haptics_stop_fifo_play(chip);
 		if (rc < 0) {
-			dev_err(chip->dev, "stop FIFO playing failed, rc=%d\n");
+			dev_err(chip->dev, "stop FIFO playing failed, rc=%d\n", rc);
 			mutex_unlock(&play->lock);
 			return rc;
 		}
@@ -4949,13 +4986,19 @@ static const struct of_device_id haptics_match_table[] = {
 static struct platform_driver haptics_driver = {
 	.driver		= {
 		.name = "qcom-hv-haptics",
+		.suppress_bind_attrs = true,
 		.of_match_table = haptics_match_table,
 		.pm		= &haptics_pm_ops,
 	},
 	.probe		= haptics_probe,
 	.remove		= haptics_remove,
 };
-module_platform_driver(haptics_driver);
+static int __init haptics_init(void)
+{
+	return platform_driver_register(&haptics_driver);
+}
+module_init(haptics_init);
+MODULE_DEVICE_TABLE(of, haptics_match_table);
 
 MODULE_DESCRIPTION("Qualcomm Technologies, Inc. High-Voltage Haptics driver");
 MODULE_LICENSE("GPL v2");
