@@ -1,0 +1,7 @@
+External QRTR router for Renoir
+
+Source: matching certified ACK dafddb0e137a34c9727071ffd3bb0af9b1ccb3c3, net/qrtr/.
+The copied C files and local headers are unchanged. Kbuild moves the
+router into a vendor module without changing the certified GKI config.
+The QRTR socket protocol, name service, endpoint transport and remote
+processor lifecycle must be verified separately before runtime delivery.
