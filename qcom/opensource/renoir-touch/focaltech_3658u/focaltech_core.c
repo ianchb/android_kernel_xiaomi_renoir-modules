@@ -40,7 +40,7 @@
 #include <linux/times.h>
 #include <linux/time.h>
 #if defined(CONFIG_DRM)
-#include <drm/mi_disp_notifier.h>
+#include <drm/xiaomi/mi_disp_notifier.h>
 #elif defined(CONFIG_FB)
 #include <linux/notifier.h>
 #include <linux/fb.h>
@@ -49,6 +49,7 @@
 #define FTS_SUSPEND_LEVEL 1     /* Early-suspend level */
 #endif
 #include "focaltech_core.h"
+#include "../renoir-panel.h"
 
 #ifdef FTS_XIAOMI_TOUCHFEATURE
 #include "../xiaomi/xiaomi_touch.h"
@@ -76,20 +77,18 @@
 #define DATA_CRC_EN                         0x20
 #define WRITE_CMD                           0x00
 #define READ_CMD                            (0x80 | DATA_CRC_EN)
-#define OLED_JUDGE_ID					(17+307)
-#define TS_TA_INT_ID					(10+307)
 #define HT_AFE_START						0x50
 #define HT_AFE_STOP							0x51
 
 void mi_touch_printk_utc(const char *level, const char *format, ...)
 {
-	struct timespec ts;
+	struct timespec64 ts;
 	struct rtc_time tm;
 	struct va_format vaf;
 	va_list args;
 
-	getnstimeofday(&ts);
-	rtc_time_to_tm(ts.tv_sec, &tm);
+	ktime_get_real_ts64(&ts);
+	rtc_time64_to_tm(ts.tv_sec, &tm);
 
 	va_start(args, format);
 	vaf.fmt = format;
@@ -840,13 +839,13 @@ static int fts_read_raw(struct fts_ts_data *ts_data, u8 *data, u32 datalen)
 	return ret;
 }
 
-static struct timeval get_timeval(const s64 nsec)
+static struct __kernel_old_timeval get_timeval(const s64 nsec)
 {
-	struct timespec ts = ns_to_timespec(nsec);
-	struct timeval tv;
+	struct timespec64 ts = ns_to_timespec64(nsec);
+	struct __kernel_old_timeval tv;
 
 	tv.tv_sec = ts.tv_sec;
-	tv.tv_usec = (suseconds_t) ts.tv_nsec / 1000;
+	tv.tv_usec = ts.tv_nsec / NSEC_PER_USEC;
 
 	return tv;
 }
@@ -2555,6 +2554,10 @@ static int fts_ts_probe(struct spi_device *spi)
 	int ret = 0;
 	struct fts_ts_data *ts_data = NULL;
 
+	ret = renoir_touch_panel_matches(&spi->dev, false);
+	if (ret)
+		return ret;
+
 	FTS_INFO("Touch Screen(SPI BUS) driver prboe...");
 	spi->mode = SPI_MODE_0;
 	spi->max_speed_hz = 12000000;
@@ -2623,30 +2626,7 @@ static struct spi_driver fts_ts_driver = {
 
 static int __init fts_ts_init(void)
 {
-	int ret = 0;
-	int gpio_10;
-	int gpio_17;
-
-	FTS_FUNC_ENTER();
-
-	gpio_direction_input(OLED_JUDGE_ID);
-	gpio_17 = gpio_get_value(OLED_JUDGE_ID);
-	gpio_direction_input(TS_TA_INT_ID);
-	gpio_10 = gpio_get_value(TS_TA_INT_ID);
-	FTS_ERROR("panel_id_gpio_17 = %d\n",gpio_17);
-	FTS_ERROR("panel_id_gpio_10 = %d\n",gpio_10);
-	if(gpio_17){
-		FTS_ERROR("TP is goodix");
-		return 0;
-	}else{
-		FTS_ERROR("TP is focal");
-	}
-	ret = spi_register_driver(&fts_ts_driver);
-	if (ret != 0) {
-		FTS_ERROR("Focaltech touch screen driver init failed!");
-	}
-	FTS_FUNC_EXIT();
-	return ret;
+	return spi_register_driver(&fts_ts_driver);
 }
 
 static void __exit fts_ts_exit(void)

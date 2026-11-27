@@ -3,6 +3,7 @@
 #include <linux/timer.h>
 #include <linux/version.h>
 #include <linux/fs.h>
+#include <linux/sizes.h>
 #include <asm/uaccess.h>
 
 
@@ -58,8 +59,8 @@
 #define DEFAULT_TEST_TIME_MS		1000
 #define MIN_TEST_TIME_MS			800
 
-#define ABS(val)			((val < 0)? -(val) : val)
-#define MAX(a, b)			((a > b)? a : b)
+#define GOODIX_TEST_ABS(val)			((val < 0)? -(val) : val)
+#define GOODIX_TEST_MAX(a, b)			((a > b)? a : b)
 #define DRV_TO_DRV_R(selfcode, V2)	(((selfcode) * 63 / (V2) - 1))
 #define SEN_TO_SEN_R(selfcode, V2)	(((selfcode) * 63 / (V2) - 1))
 #define SEN_TO_DRV_R(selfcode, V2)	(((selfcode) * 63 / (V2) - 1))
@@ -74,8 +75,8 @@
 #define FORMAT_PATH(path, mdir, name, suffix) do{\
 	struct timex txc;\
 	struct rtc_time tm;\
-	do_gettimeofday(&(txc.time));\
-	rtc_time_to_tm(txc.time.tv_sec, &tm);\
+	renoir_touch_get_timeval(&(txc.time));\
+	rtc_time64_to_tm(txc.time.tv_sec, &tm);\
 	sprintf((char*)path, "%s%s_%04d%02d%02d%02d%02d%02d%s", mdir,name,\
 		(tm.tm_year + 1900), (tm.tm_mon + 1), tm.tm_mday, tm.tm_hour,\
 		tm.tm_min, tm.tm_sec, suffix);\
@@ -1334,26 +1335,26 @@ static void goodix_cache_deltadata(struct goodix_ts_test *ts_test)
 			/* calcu delta with above node */
 			if (j - tx >= 0) {
 				temp = ts_test->rawdata[i].data[j - tx];
-				temp = ABS(temp - raw);
-				max_val = MAX(max_val, temp);
+				temp = GOODIX_TEST_ABS(temp - raw);
+				max_val = GOODIX_TEST_MAX(max_val, temp);
 			}
 			/* calcu delta with bellow node */
 			if (j + tx < data_size) {
 				temp = ts_test->rawdata[i].data[j + tx];
-				temp = ABS(temp - raw);
-				max_val = MAX(max_val, temp);
+				temp = GOODIX_TEST_ABS(temp - raw);
+				max_val = GOODIX_TEST_MAX(max_val, temp);
 			}
 			/* calcu delta with left node */
 			if (j % tx) {
 				temp = ts_test->rawdata[i].data[j - 1];
-				temp = ABS(temp - raw);
-				max_val = MAX(max_val, temp);
+				temp = GOODIX_TEST_ABS(temp - raw);
+				max_val = GOODIX_TEST_MAX(max_val, temp);
 			}
 			/* calcu delta with right node */
 			if ((j + 1) % tx) {
 				temp = ts_test->rawdata[i].data[j + 1];
-				temp = ABS(temp - raw);
-				max_val = MAX(max_val, temp);
+				temp = GOODIX_TEST_ABS(temp - raw);
+				max_val = GOODIX_TEST_MAX(max_val, temp);
 			}
 			ts_test->accord_arr[i].data[j] = max_val * 1000 / raw;
 		}
@@ -1419,7 +1420,7 @@ static int goodix_cache_noisedata(struct goodix_ts_test *ts_test)
 		ts_test->noisedata[cnt].size = data_size;
 		goodix_rotate_abcd2cbad(drv_num, sen_num, ts_test->noisedata[cnt].data);
 		for (i = 0; i < data_size; i++) {
-			ts_test->noisedata[cnt].data[i] = ABS(ts_test->noisedata[cnt].data[i]);
+			ts_test->noisedata[cnt].data[i] = GOODIX_TEST_ABS(ts_test->noisedata[cnt].data[i]);
 		}
 	}
 
@@ -1443,7 +1444,7 @@ static int goodix_cache_self_noisedata(struct goodix_ts_test *ts_test)
 		return ret;
 	ts_test->self_noisedata.size = data_size;
 	for (i = 0; i < data_size; i++) {
-		ts_test->self_noisedata.data[i] = ABS(ts_test->self_noisedata.data[i]);
+		ts_test->self_noisedata.data[i] = GOODIX_TEST_ABS(ts_test->self_noisedata.data[i]);
 	}
 
 	return ret;
@@ -1732,45 +1733,50 @@ static void goodix_data_statistics(s16 *data, size_t data_size,
 }
 
 #ifdef SAVE_IN_CSV
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
-static ssize_t fs_write(const void* buf, size_t size, struct file* fp)
+#define GOODIX_CSV_MAX_SIZE SZ_4M
+struct goodix_test_output {
+	char *data;
+	size_t len;
+};
+static DEFINE_MUTEX(goodix_csv_lock);
+static char *goodix_csv_data;
+static size_t goodix_csv_len;
+
+static int goodix_csv_show(struct seq_file *seq, void *unused)
 {
-	ssize_t len = -1;
-#ifdef CONFIG_TOUCHSCREEN_QGKI_GOODIX
-	loff_t pos;
-#endif
-
-#ifdef CONFIG_TOUCHSCREEN_QGKI_GOODIX
-	pos = fp->f_pos;
-	len = __kernel_write(fp, buf, size, &pos);
-	fp->f_pos = pos;
-	return len;
-#else
-	/* len = kernel_write(fp, buf, size, &pos); */
-	return len;
-#endif
+	mutex_lock(&goodix_csv_lock);
+	if (goodix_csv_data)
+		seq_write(seq, goodix_csv_data, goodix_csv_len);
+	mutex_unlock(&goodix_csv_lock);
+	return 0;
 }
-#else
-static ssize_t fs_write(const void* buf, size_t size, struct file* fp)
+
+int goodix_test_output_init(struct proc_dir_entry *parent)
 {
-	mm_segment_t old_fs;
-	loff_t pos;
-	ssize_t len;
-
-	pos = fp->f_pos;
-	old_fs = get_fs();
-	set_fs(KERNEL_DS);
-	len = vfs_write(fp, buf, size, &pos);
-	set_fs(old_fs);
-	fp->f_pos = pos;
-
-	return len;
+	return proc_create_single("test_result.csv", 0444, parent, goodix_csv_show) ?
+		0 : -ENOMEM;
 }
-#endif
 
+void goodix_test_output_cleanup(void)
+{
+	mutex_lock(&goodix_csv_lock);
+	vfree(goodix_csv_data);
+	goodix_csv_data = NULL;
+	goodix_csv_len = 0;
+	mutex_unlock(&goodix_csv_lock);
+}
+
+static ssize_t fs_write(const void *buf, size_t size, struct goodix_test_output *fp)
+{
+	if (size > GOODIX_CSV_MAX_SIZE - fp->len)
+		return -EFBIG;
+	memcpy(fp->data + fp->len, buf, size);
+	fp->len += size;
+	return size;
+}
 
 static int goodix_save_test_config(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct goodix_test_output *fp)
 {
 	int ret = 0;
 	int i;
@@ -1807,7 +1813,7 @@ save_end:
 }
 
 static int goodix_save_header(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct goodix_test_output *fp)
 {
 	int ret;
 	int i;
@@ -1931,7 +1937,7 @@ save_end:
 }
 
 static int goodix_save_limits(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct goodix_test_output *fp)
 {
 	int ret;
 	int i;
@@ -2148,7 +2154,7 @@ save_end:
 }
 
 static int goodix_save_rawdata(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct goodix_test_output *fp)
 {
 	int i;
 	int j;
@@ -2206,7 +2212,7 @@ save_end:
 	return ret;
 }
 
-static int goodix_save_noise_data(struct goodix_ts_test *ts_test, struct file *fp)
+static int goodix_save_noise_data(struct goodix_ts_test *ts_test, struct goodix_test_output *fp)
 {
 	int i;
 	int ret = 0;
@@ -2244,7 +2250,7 @@ static int goodix_save_noise_data(struct goodix_ts_test *ts_test, struct file *f
 }
 
 static int goodix_save_self_data(struct goodix_ts_test *ts_test,
-		struct file *fp, s16 *src_data, u8 *title, int len)
+		struct goodix_test_output *fp, s16 *src_data, u8 *title, int len)
 {
 	int i;
 	int ret = 0;
@@ -2290,7 +2296,7 @@ save_end:
 }
 
 static int goodix_save_data(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct goodix_test_output *fp)
 {
 	int ret;
 	int bytes = 0;
@@ -2346,7 +2352,7 @@ save_end:
 
 /* save end tag in csv file */
 static int goodix_save_tail(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct goodix_test_output *fp)
 {
 	int ret = 0;
 	int bytes = 0;
@@ -2369,52 +2375,38 @@ static int goodix_save_tail(struct goodix_ts_test *ts_test,
 
 static void goodix_save_result_data(struct goodix_ts_test *ts_test)
 {
-	int ret = 0;
-	char save_path[100];
-	struct file *fp = NULL;
+	struct goodix_test_output output = {};
+	char *old;
+	int ret;
 
-	/* format result file */
-	/* FORMAT_PATH(save_path, GOODIX_RESULT_SAVE_PATH, "Test_Data", ".csv"); */
-	sprintf(save_path, GOODIX_RESULT_SAVE_PATH);
-	ts_info("save result IN, file_name:%s", save_path);
-#ifdef CONFIG_TOUCHSCREEN_QGKI_GOODIX
-	fp = filp_open(save_path, O_CREAT | O_WRONLY | O_TRUNC, 0666);
-	if (IS_ERR(fp)) {
-		ts_err("create file:%s failed, fp:%ld", save_path, PTR_ERR(fp));
+	output.data = vzalloc(GOODIX_CSV_MAX_SIZE);
+	if (!output.data) {
+		ts_err("cannot allocate factory result buffer");
 		return;
 	}
-#else
+	ret = goodix_save_header(ts_test, &output);
+	if (ret < 0)
+		goto free_output;
+	ret = goodix_save_limits(ts_test, &output);
+	if (ret < 0)
+		goto free_output;
+	ret = goodix_save_data(ts_test, &output);
+	if (ret < 0)
+		goto free_output;
+	ret = goodix_save_tail(ts_test, &output);
+	if (ret < 0)
+		goto free_output;
+	mutex_lock(&goodix_csv_lock);
+	old = goodix_csv_data;
+	goodix_csv_data = output.data;
+	goodix_csv_len = output.len;
+	mutex_unlock(&goodix_csv_lock);
+	vfree(old);
+	ts_info("factory result available at /proc/goodix_ts/test_result.csv");
 	return;
-#endif
-
-	/* save header */
-	ret = goodix_save_header(ts_test, fp);
-	if (ret < 0)
-		goto save_end;
-
-	/* save limits */
-	ret = goodix_save_limits(ts_test, fp);
-	if (ret < 0)
-		goto save_end;
-
-	/* save data */
-	ret = goodix_save_data(ts_test, fp);
-	if (ret < 0)
-		goto save_end;
-
-	/* save tail */
-	ret = goodix_save_tail(ts_test, fp);
-	if (ret < 0)
-		goto save_end;
-
-	ts_info("the test result save in %s", save_path);
-save_end:
-#ifdef CONFIG_TOUCHSCREEN_QGKI_GOODIX
-	filp_close(fp, NULL);
-#else
-	return;
-#endif
-
+free_output:
+	ts_err("factory result formatting failed: %d", ret);
+	vfree(output.data);
 }
 #endif /* SAVE_IN_CSV */
 

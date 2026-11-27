@@ -19,6 +19,7 @@
 #include <linux/spi/spi.h>
 
 #include "goodix_ts_core.h"
+#include "../renoir-panel.h"
 #define TS_DRIVER_NAME			"gtx8_spi"
 
 #define SPI_TRANS_PREFIX_LEN	1
@@ -146,6 +147,10 @@ static int goodix_spi_probe(struct spi_device *spi)
 {
 	int ret = 0;
 
+	ret = renoir_touch_panel_matches(&spi->dev, true);
+	if (ret)
+		return ret;
+
 	ts_info("goodix spi probe in");
 
 	/* init spi_device */
@@ -176,6 +181,7 @@ static int goodix_spi_probe(struct spi_device *spi)
 	 * /sys/devices/platfrom/goodix_ts.0
 	 * goodix_pdev->dev.parent = &client->dev;
 	 */
+	goodix_pdev->dev.parent = &spi->dev;
 	goodix_pdev->dev.platform_data = &goodix_spi_bus;
 	goodix_pdev->dev.release = goodix_pdev_release;
 

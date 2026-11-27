@@ -1,0 +1,16 @@
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+ccflags-y += -DCONFIG_TOUCHSCREEN_QGKI_GOODIX=1 -DCONFIG_QGKI_SYSTEM=1
+ccflags-y += -DCONFIG_TOUCHSCREEN_GOODIX_TS_GESTURE_MODULE=1 -DCONFIG_TOUCHSCREEN_GOODIX_TS_TOOLS_MODULE=1
+obj-m += xiaomi_touch.o focaltech_touch.o goodix_core.o goodix_ts_tools.o goodix_ts_gesture.o
+xiaomi_touch-y := xiaomi/xiaomi_touch.o
+focaltech_touch-y := focaltech_3658u/focaltech_core.o focaltech_3658u/focaltech_ex_fun.o \
+ focaltech_3658u/focaltech_ex_mode.o focaltech_3658u/focaltech_gesture.o \
+ focaltech_3658u/focaltech_esdcheck.o focaltech_3658u/focaltech_spi.o \
+ focaltech_3658u/focaltech_point_report_check.o focaltech_3658u/focaltech_flash.o \
+ focaltech_3658u/focaltech_flash/focaltech_upgrade_ft3658u.o \
+ focaltech_3658u/focaltech_test/focaltech_test.o focaltech_3658u/focaltech_test/focaltech_test_ini.o \
+ focaltech_3658u/focaltech_test/supported_ic/focaltech_test_ft3658u.o
+goodix_core-y := gt9897t/goodix_ts_core.o gt9897t/goodix_brl_hw.o gt9897t/goodix_cfg_bin.o \
+ gt9897t/goodix_ts_utils.o gt9897t/goodix_brl_fwupdate.o gt9897t/goodix_brl_spi.o gt9897t/goodix_ts_test.o
+goodix_ts_tools-y := gt9897t/goodix_ts_tools.o
+goodix_ts_gesture-y := gt9897t/goodix_ts_gesture.o

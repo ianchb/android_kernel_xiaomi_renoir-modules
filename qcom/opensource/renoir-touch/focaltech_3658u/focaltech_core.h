@@ -1,3 +1,4 @@
+#include "../renoir-time.h"
 /*
  *
  * FocalTech TouchScreen driver.
@@ -155,8 +156,8 @@ struct tp_raw {
 };
 
 struct tp_frame {
-	struct timeval tv0;
-	struct timeval tv;
+	struct __kernel_old_timeval tv0;
+	struct __kernel_old_timeval tv;
 	char tp_raw[sizeof(struct tp_raw)];
 };
 

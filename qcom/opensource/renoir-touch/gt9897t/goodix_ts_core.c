@@ -34,7 +34,6 @@
 #define CORE_MODULE_PROB_SUCCESS		1
 #define CORE_MODULE_PROB_FAILED			-1
 #define CORE_MODULE_REMOVED				-2
-#define OLED_JUDGE_ID					(17+307)
 int core_module_prob_sate = CORE_MODULE_UNPROBED;
 struct goodix_module goodix_modules;
 struct goodix_ts_core *goodix_core_data;
@@ -863,6 +862,8 @@ static void goodix_ts_proc_exit(struct goodix_ts_core *core_data)
 	proc_remove(core_data->tp_lockdown_info_proc);
 	proc_remove(core_data->tp_fw_version_proc);
 	proc_remove(core_data->tp_selftest_proc);
+	remove_proc_subtree("goodix_ts", NULL);
+	goodix_test_output_cleanup();
 }
 
 static void goodix_ts_wq_exit(struct goodix_ts_core *core_data)
@@ -942,17 +943,21 @@ static int rawdata_proc_open(struct inode *inode, struct file *file)
 	return single_open(file, rawdata_proc_show, NULL);
 }
 
-static const struct file_operations rawdata_proc_fops = {
-	.open = rawdata_proc_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release,
+static const struct proc_ops rawdata_proc_fops = {
+	.proc_open = rawdata_proc_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = single_release,
 };
 
 static void goodix_ts_procfs_init(void)
 {
-	if (!proc_mkdir("goodix_ts", NULL))
+	struct proc_dir_entry *dir = proc_mkdir("goodix_ts", NULL);
+
+	if (!dir)
 		return;
+	if (goodix_test_output_init(dir))
+		ts_err("cannot create factory CSV endpoint");
 	proc_create("goodix_ts/tp_capacitance_data",
 		S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH, NULL,
 		&rawdata_proc_fops);
@@ -2757,8 +2762,8 @@ static ssize_t goodix_lockdown_info_read(struct file *file, char __user *buf,
 	else
 		return cnt;
 }
-static const struct file_operations goodix_lockdown_info_ops = {
-	.read = goodix_lockdown_info_read,
+static const struct proc_ops goodix_lockdown_info_ops = {
+	.proc_read = goodix_lockdown_info_read,
 };
 
 static ssize_t goodix_fw_version_info_read(struct file *file, char __user *buf,
@@ -2767,41 +2772,33 @@ static ssize_t goodix_fw_version_info_read(struct file *file, char __user *buf,
 	struct goodix_ts_hw_ops *hw_ops = goodix_core_data->hw_ops;
 	struct goodix_fw_version chip_ver = goodix_core_data->fw_version;
 	char k_buf[100] = {0};
-	int ret = 0;
-	int cnt = -EINVAL;
+	int ret, cnt = 0;
 
-	if (*pos != 0 || !hw_ops)
-		return 0;
+	if (!hw_ops)
+		return -ENODEV;
 	if (hw_ops->read_version) {
 		ret = hw_ops->read_version(goodix_core_data, &chip_ver);
-		if (!ret) {
-			cnt = snprintf(&k_buf[0], PAGE_SIZE,
-				"patch_pid:%s\n",
-				chip_ver.patch_pid);
-			cnt += snprintf(&k_buf[cnt], PAGE_SIZE,
-				"patch_vid:%02x%02x%02x%02x\n",
-				chip_ver.patch_vid[0], chip_ver.patch_vid[1],
-				chip_ver.patch_vid[2], chip_ver.patch_vid[3]);
-		}
+		if (ret)
+			return ret;
+		cnt += scnprintf(k_buf, sizeof(k_buf), "patch_pid:%.*s\n",
+				 (int)sizeof(chip_ver.patch_pid), chip_ver.patch_pid);
+		cnt += scnprintf(k_buf + cnt, sizeof(k_buf) - cnt,
+				 "patch_vid:%02x%02x%02x%02x\n",
+				 chip_ver.patch_vid[0], chip_ver.patch_vid[1],
+				 chip_ver.patch_vid[2], chip_ver.patch_vid[3]);
 	}
-
 	if (hw_ops->get_ic_info) {
 		ret = hw_ops->get_ic_info(goodix_core_data, &goodix_core_data->ic_info, false);
-		if (!ret) {
-			cnt += snprintf(&k_buf[cnt], PAGE_SIZE,
-				"config_version:%x\n", goodix_core_data->ic_info.version.config_version);
-		}
+		if (ret)
+			return ret;
+		cnt += scnprintf(k_buf + cnt, sizeof(k_buf) - cnt,
+				 "config_version:%x\n", goodix_core_data->ic_info.version.config_version);
 	}
-	cnt = cnt > count ? count : cnt;
-	ret = copy_to_user(buf, k_buf, cnt);
-	*pos += cnt;
-	if (ret != 0)
-		return 0;
-	else
-		return cnt;
+	return simple_read_from_buffer(buf, count, pos, k_buf, cnt);
 }
-static const struct file_operations goodix_fw_version_info_ops = {
-	.read = goodix_fw_version_info_read,
+
+static const struct proc_ops goodix_fw_version_info_ops = {
+	.proc_read = goodix_fw_version_info_read,
 };
 
 static ssize_t goodix_selftest_read(struct file *file, char __user *buf,
@@ -2888,9 +2885,9 @@ out:
 
 	return retval;
 }
-static const struct file_operations goodix_selftest_ops = {
-	.read = goodix_selftest_read,
-	.write = goodix_selftest_write,
+static const struct proc_ops goodix_selftest_ops = {
+	.proc_read = goodix_selftest_read,
+	.proc_write = goodix_selftest_write,
 };
 
 #ifdef GOODIX_DEBUGFS_ENABLE
@@ -3195,15 +3192,6 @@ static int __init goodix_ts_core_init(void)
 {
 	int ret;
 
-	if (get_hw_version_platform() == HARDWARE_PROJECT_K9) {
-		gpio_direction_input(OLED_JUDGE_ID);
-		if (gpio_get_value(OLED_JUDGE_ID)) {
-			ts_err("TP is goodix");
-		} else {
-			ts_err("TP is focal");
-			return 0;
-		}
-	}
 
 	ts_info("Core layer init:%s", GOODIX_DRIVER_VERSION);
 	ret = goodix_bus_init();

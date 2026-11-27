@@ -1,3 +1,4 @@
+#include "../renoir-time.h"
 #ifndef _GOODIX_TS_CORE_H_
 #define _GOODIX_TS_CORE_H_
 #include <linux/module.h>
@@ -25,7 +26,7 @@
 #include <linux/regulator/consumer.h>
 #endif
 
-#include <drm/mi_disp_notifier.h>
+#include <drm/xiaomi/mi_disp_notifier.h>
 #include <linux/notifier.h>
 #include <linux/fb.h>
 
@@ -678,3 +679,6 @@ int goodix_do_fw_update(struct goodix_ic_config *ic_config, int mode);
 int goodix_get_rawdata(struct device *dev, struct ts_rawdata_info *info);
 
 #endif
+
+int goodix_test_output_init(struct proc_dir_entry *parent);
+void goodix_test_output_cleanup(void);
