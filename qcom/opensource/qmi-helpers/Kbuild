@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += qmi_helpers.o
+qmi_helpers-y := qmi_encdec.o qmi_interface.o
