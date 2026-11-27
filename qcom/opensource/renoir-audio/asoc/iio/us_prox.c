@@ -14,6 +14,7 @@
 #include <linux/device.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/timekeeping.h>
 #include <linux/slab.h>
 #include <linux/errno.h>
 #include <linux/types.h>
@@ -29,7 +30,6 @@
 #include <linux/regulator/driver.h>
 #include <linux/regulator/consumer.h>
 #include <linux/of_irq.h>
-#include <../../../arch/mips/include/asm/bootinfo.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #define US_PROX_IIO_NAME		"distance"
@@ -37,7 +37,6 @@
 extern void iio_device_unregister(struct iio_dev *indio_dev);
 extern void iio_device_free(struct iio_dev *dev);
 extern int __iio_device_register(struct iio_dev *indio_dev, struct module *this_mod);
-extern struct iio_dev *iio_device_alloc(int sizeof_priv);
 struct iio_buffer *iio_kefifo_allocate(void);
 void iio_kefifo_free(struct iio_buffer *r);
 struct iio_poll_func
@@ -47,20 +46,14 @@ struct iio_poll_func
         struct iio_dev *indio_dev,
         const char *fmt,
         ...);
-int iio_trigger_buffer_setup(struct iio_dev *indio_dev,
+static int iio_trigger_buffer_setup(struct iio_dev *indio_dev,
         irqreturn_t (*h)(int irq, void *p),
         irqreturn_t (*thread)(int irq, void *p),
         const struct iio_buffer_setup_ops *setup_ops);
-void iio_trigger_buffer_cleanup(struct iio_dev *indio_dev);
-int iio_triggered_buffer_postenable(struct iio_dev *indio_dev);
-int iio_triggered_buffer_predisable(struct iio_dev *indio_dev);
+static void iio_trigger_buffer_cleanup(struct iio_dev *indio_dev);
 void iio_dealloc_pollfunc(struct iio_poll_func *pf);
 
 
-static const struct iio_buffer_setup_ops iio_trigger_buffer_setup_ops = {
-    .postenable = &iio_triggered_buffer_postenable,
-    .predisable = &iio_triggered_buffer_predisable,
-};
 
 static struct us_prox_data *g_us_prox;
 
@@ -131,11 +124,11 @@ int us_setup_trigger_sensor(struct iio_dev *indio_dev)
 	struct iio_trigger *trigger;
 	int ret;
 
-	trigger = iio_trigger_alloc("%s-dev%d", indio_dev->name, indio_dev->id);
+	trigger = iio_trigger_alloc(indio_dev->dev.parent, "%s-dev%d",
+		indio_dev->name, iio_device_id(indio_dev));
 	if (!trigger)
 		return -ENOMEM;
 
-	trigger->dev.parent = indio_dev->dev.parent;
 	trigger->ops = &us_sensor_trigger_ops;
 	ret = iio_trigger_register(trigger);
 	if (ret < 0)
@@ -154,9 +147,9 @@ int us_afe_callback(int data)
 {
 	int ret;
 	struct us_prox_el_data el_data;
-	struct timespec ts;
-	getnstimeofday(&ts);
-	el_data.timestamp = timespec_to_ns(&ts);
+	struct timespec64 ts;
+	ktime_get_real_ts64(&ts);
+	el_data.timestamp = timespec64_to_ns(&ts);
 	pr_info("%s: data = %d\n", __func__, data);
 
 	if (!data)
@@ -214,7 +207,7 @@ static const struct iio_info us_proximity_info = {
 	.attrs = &us_prox_attribute_group,
 };
 
-int iio_trigger_buffer_setup(struct iio_dev *indio_dev,
+static int iio_trigger_buffer_setup(struct iio_dev *indio_dev,
         irqreturn_t (*h)(int irq, void *p),
         irqreturn_t (*thread)(int irq, void *p),
         const struct iio_buffer_setup_ops *setup_ops)
@@ -236,17 +229,14 @@ int iio_trigger_buffer_setup(struct iio_dev *indio_dev,
             indio_dev,
             "%s_consumer%d",
             indio_dev->name,
-            indio_dev->id);
+            iio_device_id(indio_dev));
     if (indio_dev->pollfunc == NULL) {
         ret = -ENOMEM;
         goto error_kfifo_free;
     }
 
     /* Ring buffer functions - here trigger setup related */
-    if (setup_ops)
-        indio_dev->setup_ops = setup_ops;
-    else
-        indio_dev->setup_ops = &iio_trigger_buffer_setup_ops;
+    indio_dev->setup_ops = setup_ops;
 
     /* Flag that polled ring buffering is possible */
     indio_dev->modes |= INDIO_BUFFER_TRIGGERED;
@@ -266,7 +256,7 @@ static int us_proximity_iio_setup(struct us_prox_data *data)
 	struct us_prox_data **priv_data;
 	int ret = 0;
 
-	idev = iio_device_alloc(sizeof(*priv_data));
+	idev = iio_device_alloc(&data->pdev->dev, sizeof(*priv_data));
 	if (!idev) {
 		pr_err("us prox IIO memory alloc fail\n");
 		return -ENOMEM;
@@ -276,7 +266,6 @@ static int us_proximity_iio_setup(struct us_prox_data *data)
 
 	idev->channels = us_proximity_channels;
 	idev->num_channels = ARRAY_SIZE(us_proximity_channels);
-	idev->dev.parent = &(data->pdev->dev);
 	idev->info = &us_proximity_info;
 	idev->name = US_PROX_IIO_NAME;
 	idev->modes = INDIO_DIRECT_MODE;
@@ -311,7 +300,7 @@ free_iio_p:
 }
 
 
-void iio_trigger_buffer_cleanup(struct iio_dev *indio_dev)
+static void iio_trigger_buffer_cleanup(struct iio_dev *indio_dev)
 {
     iio_dealloc_pollfunc(indio_dev->pollfunc);
     iio_kefifo_free(indio_dev->buffer);
