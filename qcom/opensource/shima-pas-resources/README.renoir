@@ -1,0 +1,5 @@
+Parsers and regulator/clock helpers come from SM8350 2c0d4b8372fd7d9648f2ff140130387efe200b0f
+drivers/soc/qcom/subsys-pil-tz.c. Retain the actual proxy vote/unvote order
+and expose a serialized interface with balanced partial-failure cleanup.
+Scope: pinned Shima ADSP proxy-only resources. Active/keep-on variants are
+explicitly unsupported. PAS firmware and AOP signaling remain separate.
