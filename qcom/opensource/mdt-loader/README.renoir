@@ -1,0 +1,4 @@
+Source: matching certified ACK dafddb0e137a34c9727071ffd3bb0af9b1ccb3c3
+drivers/soc/qcom/mdt_loader.c.
+The source is unchanged. Only external Kbuild selects the real module
+interface; certified core configuration and Image remain fixed.
