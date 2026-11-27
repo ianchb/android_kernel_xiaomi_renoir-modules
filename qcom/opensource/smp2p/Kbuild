@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -DCONFIG_QCOM_SMP2P_MODULE=1 -DCONFIG_QCOM_SMEM_MODULE=1
+obj-m += qcom_smp2p.o

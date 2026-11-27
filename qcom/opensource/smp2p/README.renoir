@@ -1,0 +1,4 @@
+Source: matching ACK dafddb0e137a34c9727071ffd3bb0af9b1ccb3c3
+drivers/soc/qcom/smp2p.c, copied without source changes. Reuse certified
+built-in SMEM state KMI and the real external SMEM provider. The pinned
+Shima qcom,smp2p transport supplies DSP IRQ/state bits used by Q6V5.

@@ -625,6 +625,7 @@ struct qcom_sysmon *qcom_add_sysmon_subdev(struct rproc *rproc,
 					   int ssctl_instance)
 {
 	struct qcom_sysmon *sysmon;
+	const char *shutdown_irq_name = "shutdown-ack";
 	int ret;
 
 	sysmon = kzalloc(sizeof(*sysmon), GFP_KERNEL);
@@ -644,8 +645,14 @@ struct qcom_sysmon *qcom_add_sysmon_subdev(struct rproc *rproc,
 	mutex_init(&sysmon->lock);
 	mutex_init(&sysmon->state_lock);
 
+	if (of_property_match_string(sysmon->dev->of_node, "interrupt-names",
+				     shutdown_irq_name) < 0 &&
+	    of_property_match_string(sysmon->dev->of_node, "interrupt-names",
+				     "qcom,shutdown-ack") >= 0)
+		shutdown_irq_name = "qcom,shutdown-ack";
+
 	sysmon->shutdown_irq = of_irq_get_byname(sysmon->dev->of_node,
-						 "shutdown-ack");
+						 shutdown_irq_name);
 	if (sysmon->shutdown_irq < 0) {
 		if (sysmon->shutdown_irq != -ENODATA) {
 			dev_err(sysmon->dev,
@@ -672,6 +679,8 @@ struct qcom_sysmon *qcom_add_sysmon_subdev(struct rproc *rproc,
 			      qmi_indication_handler);
 	if (ret < 0) {
 		dev_err(sysmon->dev, "failed to initialize qmi handle\n");
+		if (sysmon->shutdown_irq > 0)
+			devm_free_irq(sysmon->dev, sysmon->shutdown_irq, sysmon);
 		kfree(sysmon);
 		return ERR_PTR(ret);
 	}
@@ -712,6 +721,9 @@ void qcom_remove_sysmon_subdev(struct qcom_sysmon *sysmon)
 	blocking_notifier_chain_unregister(&sysmon_notifiers, &sysmon->nb);
 
 	rproc_remove_subdev(sysmon->rproc, &sysmon->subdev);
+
+	if (sysmon->shutdown_irq > 0)
+		devm_free_irq(sysmon->dev, sysmon->shutdown_irq, sysmon);
 
 	qmi_handle_release(&sysmon->qmi);
 
