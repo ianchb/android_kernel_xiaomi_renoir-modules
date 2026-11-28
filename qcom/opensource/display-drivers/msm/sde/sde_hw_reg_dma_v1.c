@@ -1094,8 +1094,11 @@ static void sde_reg_dma_aspace_cb_locked(void *cb_data, bool is_detach)
 		dma_buf->iova = 0;
 
 		/* return the virtual address mapping */
-		msm_gem_put_vaddr(dma_buf->buf);
-		msm_gem_vunmap(dma_buf->buf, OBJ_LOCK_NORMAL);
+		if (!IS_ERR_OR_NULL(dma_buf->vaddr)) {
+			msm_gem_put_vaddr(dma_buf->buf);
+			msm_gem_vunmap(dma_buf->buf, OBJ_LOCK_NORMAL);
+		}
+		dma_buf->vaddr = NULL;
 
 	} else {
 		rc = msm_gem_get_iova(dma_buf->buf, aspace,
@@ -1195,9 +1198,7 @@ free_aspace_cb:
 	msm_gem_address_space_unregister_cb(aspace,
 			sde_reg_dma_aspace_cb_locked, dma_buf);
 free_gem:
-	mutex_lock(&reg_dma->drm_dev->struct_mutex);
-	msm_gem_free_object(dma_buf->buf);
-	mutex_unlock(&reg_dma->drm_dev->struct_mutex);
+	drm_gem_object_put(dma_buf->buf);
 fail:
 	kfree(dma_buf);
 	return ERR_PTR(rc);
@@ -1211,12 +1212,12 @@ static int dealloc_reg_dma_v1(struct sde_reg_dma_buffer *dma_buf)
 	}
 
 	if (dma_buf->buf) {
-		msm_gem_put_iova(dma_buf->buf, 0);
 		msm_gem_address_space_unregister_cb(dma_buf->aspace,
 				sde_reg_dma_aspace_cb_locked, dma_buf);
-		mutex_lock(&reg_dma->drm_dev->struct_mutex);
-		msm_gem_free_object(dma_buf->buf);
-		mutex_unlock(&reg_dma->drm_dev->struct_mutex);
+		if (!IS_ERR_OR_NULL(dma_buf->vaddr))
+			msm_gem_put_vaddr(dma_buf->buf);
+		msm_gem_put_iova(dma_buf->buf, dma_buf->aspace);
+		drm_gem_object_put(dma_buf->buf);
 	}
 
 	kfree(dma_buf);

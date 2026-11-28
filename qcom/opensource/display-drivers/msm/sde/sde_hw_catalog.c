@@ -1689,6 +1689,7 @@ static int _sde_sspp_setup_dmas(struct device_node *np,
 
 			if (dgm_count > SSPP_SUBBLK_COUNT_MAX) {
 				SDE_ERROR("too many dgm subblocks defined");
+				rc = -EINVAL;
 				goto end;
 			}
 
@@ -1699,18 +1700,25 @@ static int _sde_sspp_setup_dmas(struct device_node *np,
 				if (IS_ERR(props_tmp)) {
 					rc = PTR_ERR(props_tmp);
 					props_tmp = NULL;
+					of_node_put(dgm_snp);
 					goto end;
 				} else if (!props_tmp->exists[DMA_SUBBLOCK_INDEX]) {
 					SDE_ERROR("dgm sub-block index must be defined");
+					rc = -EINVAL;
+					of_node_put(dgm_snp);
 					goto end;
 				}
 
 				i = PROP_VALUE_ACCESS(props_tmp->values, DMA_SUBBLOCK_INDEX, 0);
 				if (i >= SSPP_SUBBLK_COUNT_MAX) {
 					SDE_ERROR("dgm sub-block index greater than max: %d", i);
+					rc = -EINVAL;
+					of_node_put(dgm_snp);
 					goto end;
 				} else if (props[i] != NULL) {
 					SDE_ERROR("dgm sub-block index already defined: %d", i);
+					rc = -EINVAL;
+					of_node_put(dgm_snp);
 					goto end;
 				}
 
@@ -1815,6 +1823,7 @@ end:
 	for (i = 0; i < SSPP_SUBBLK_COUNT_MAX; i++)
 		sde_put_dt_props(props[i]);
 	sde_put_dt_props(props_tmp);
+	of_node_put(snp);
 
 	return rc;
 }

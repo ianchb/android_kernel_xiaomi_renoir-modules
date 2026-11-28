@@ -4971,6 +4971,7 @@ struct drm_plane *sde_plane_init(struct drm_device *dev,
 	psde->pipe_sblk = psde->pipe_hw->cap->sblk;
 	if (!psde->pipe_sblk) {
 		SDE_ERROR("[%u]invalid sblk\n", pipe);
+		ret = -EINVAL;
 		goto clean_sspp;
 	}
 
@@ -4986,6 +4987,7 @@ struct drm_plane *sde_plane_init(struct drm_device *dev,
 
 	if (!psde->nformats) {
 		SDE_ERROR("[%u]no valid formats for plane\n", pipe);
+		ret = -EINVAL;
 		goto clean_sspp;
 	}
 
