@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += phy-shima-ufs.o
+phy-shima-ufs-y := phy-qcom-ufs.o phy-qcom-ufs-qmp-v4-lahaina.o
+
+ccflags-y += -I$(src) -I$(srctree)/drivers/scsi/ufs -I$(RENOIR_VENDOR_INCLUDE)
+ccflags-y += -I$(RENOIR_CLK_INCLUDE) -DCONFIG_SCSI_UFS_CRYPTO_QTI_MODULE=1
+obj-m += ufs_qcom.o
+ufs_qcom-y := ufs-qcom.o ufs-qcom-ice.o ufshcd-crypto-qti.o hwkm-v1.o hwkm-keyslot.o
