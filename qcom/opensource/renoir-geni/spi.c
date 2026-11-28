@@ -395,12 +395,13 @@ static int spi_geni_init(struct spi_geni_master *mas)
 	 * Hardware programming guide suggests to configure
 	 * RX FIFO RFR level to fifo_depth-2.
 	 */
-	if (!mas->gpi_mode && mas->tx_fifo_depth < 3) {
+	if (mas->tx_fifo_depth < 3) {
 		pm_runtime_put_sync(mas->dev);
 		return -EINVAL;
 	}
+	/* Shima RX flow control remains active in GPI mode. */
 	geni_se_init(se, mas->gpi_mode ? 0 : mas->tx_fifo_depth - 3,
-		     mas->gpi_mode ? 0 : mas->tx_fifo_depth - 2);
+		     mas->tx_fifo_depth - 2);
 	/* Transmit an entire FIFO worth of data per IRQ */
 	mas->tx_wm = 1;
 	ver = geni_se_get_qup_hw_version(se);
