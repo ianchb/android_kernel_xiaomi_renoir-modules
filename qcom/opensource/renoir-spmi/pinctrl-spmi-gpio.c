@@ -547,6 +547,14 @@ static int pmic_gpio_config_set(struct pinctrl_dev *pctldev, unsigned int pin,
 		}
 	}
 
+	/* A high-impedance request only changes the enable bit. In particular,
+	 * do not rewrite firmware-owned voltage and drive configuration.
+	 */
+	if (nconfs == 1 && pinconf_to_config_param(configs[0]) ==
+	    PIN_CONFIG_BIAS_HIGH_IMPEDANCE)
+		return regmap_update_bits(state->map, pad->base + PMIC_GPIO_REG_EN_CTL,
+					  BIT(PMIC_GPIO_REG_MASTER_EN_SHIFT), 0);
+
 	val = pad->power_source << PMIC_GPIO_REG_VIN_SHIFT;
 
 	ret = pmic_gpio_write(state, pad, PMIC_GPIO_REG_DIG_VIN_CTL, val);
