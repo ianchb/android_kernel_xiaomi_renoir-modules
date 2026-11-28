@@ -175,6 +175,7 @@ int cnss_pci_init_smmu(struct cnss_pci_data *pci_priv)
 	struct device_node *of_node;
 	struct resource *res;
 	const char *iommu_dma_type;
+	bool fastmap;
 	int ret = 0;
 
 	of_node = of_parse_phandle(pci_dev->dev.of_node, "qcom,iommu-group", 0);
@@ -186,12 +187,14 @@ int cnss_pci_init_smmu(struct cnss_pci_data *pci_priv)
 	pci_priv->iommu_domain = iommu_get_domain_for_dev(&pci_dev->dev);
 	ret = of_property_read_string(of_node, "qcom,iommu-dma",
 				      &iommu_dma_type);
-	if (!ret && !strcmp("fastmap", iommu_dma_type)) {
-		cnss_pr_dbg("Enabling SMMU S1 stage\n");
-		pci_priv->smmu_s1_enable = true;
-		iommu_set_fault_handler(pci_priv->iommu_domain,
-					cnss_pci_smmu_fault_handler, pci_priv);
-		cnss_register_iommu_fault_handler_irq(pci_priv);
+	fastmap = !ret && !strcmp("fastmap", iommu_dma_type);
+	if (fastmap && !pci_priv->iommu_domain) {
+		of_node_put(of_node);
+		return -EPROBE_DEFER;
+	}
+	if (fastmap && !(pci_priv->iommu_domain->type & __IOMMU_DOMAIN_PAGING)) {
+		of_node_put(of_node);
+		return dev_err_probe(&pci_dev->dev, -EINVAL, "fastmap requires a translated domain\n");
 	}
 
 	ret = cnss_pci_get_iommu_addr(pci_priv, of_node);
@@ -220,6 +223,12 @@ int cnss_pci_init_smmu(struct cnss_pci_data *pci_priv)
 							 "qcom,iommu-geometry");
 	cnss_pr_dbg("iommu_geometry: %d\n", pci_priv->iommu_geometry);
 
+	if (fastmap) {
+		iommu_set_fault_handler(pci_priv->iommu_domain,
+					cnss_pci_smmu_fault_handler, pci_priv);
+		cnss_register_iommu_fault_handler_irq(pci_priv);
+		pci_priv->smmu_s1_enable = true;
+	}
 	of_node_put(of_node);
 
 	return 0;

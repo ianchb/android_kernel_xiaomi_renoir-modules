@@ -96,12 +96,13 @@ else
 KBUILD_CPPFLAGS += -DCONFIG_MHI_BUF_LEN=0x8000
 endif
 
-found = $(shell if grep -qF "int msm_pcie_dsp_link_control" $(srctree)/include/linux/msm_pcie.h; then echo "yes" ;else echo "no" ;fi;)
+pcie_header := $(firstword $(wildcard $(addsuffix /linux/msm_pcie.h,$(RENOIR_VENDOR_INCLUDE) $(srctree)/include)))
+found = $(if $(pcie_header),$(shell grep -qF "int msm_pcie_dsp_link_control" $(pcie_header) && echo yes))
 ifeq ($(findstring yes, $(found)), yes)
 KBUILD_CPPFLAGS += -DCONFIG_PCIE_SWITCH_SUPPORT
 endif
 
-found = $(shell if grep -qF "int msm_pcie_retrain_port_link" $(srctree)/include/linux/msm_pcie.h; then echo "yes" ;else echo "no" ;fi;)
+found = $(if $(pcie_header),$(shell grep -qF "int msm_pcie_retrain_port_link" $(pcie_header) && echo yes))
 ifeq ($(findstring yes, $(found)), yes)
 KBUILD_CPPFLAGS += -DCONFIG_PCIE_SWITCH_RETRAIN_LINK_SUPPORT
 endif

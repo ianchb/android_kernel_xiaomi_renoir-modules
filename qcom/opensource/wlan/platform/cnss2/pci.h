@@ -9,10 +9,13 @@
 
 #include <linux/cma.h>
 #include <linux/iommu.h>
+#ifdef CONFIG_CNSS2_SMMU_DB_SUPPORT
 #include <linux/qcom-iommu-util.h>
-#include <linux/mhi.h>
+#endif
 #if IS_ENABLED(CONFIG_MHI_BUS_MISC)
 #include <linux/mhi_misc.h>
+#else
+#include <linux/mhi.h>
 #endif
 #if IS_ENABLED(CONFIG_PCI_MSM)
 #include <linux/msm_pcie.h>

@@ -5479,6 +5479,13 @@ void cnss_pci_fw_boot_timeout_hdlr(struct cnss_pci_data *pci_priv)
 
 static void cnss_pci_deinit_smmu(struct cnss_pci_data *pci_priv)
 {
+	if (pci_priv->smmu_s1_enable) {
+#ifdef CONFIG_CNSS2_SMMU_DB_SUPPORT
+		qcom_iommu_set_fault_handler_irq(pci_priv->iommu_domain, NULL, NULL);
+#endif
+		iommu_set_fault_handler(pci_priv->iommu_domain, NULL, NULL);
+		pci_priv->smmu_s1_enable = false;
+	}
 	pci_priv->iommu_domain = NULL;
 }
 

@@ -9,7 +9,9 @@
 #include <linux/of.h>
 #include <linux/of_gpio.h>
 #include <linux/pinctrl/consumer.h>
+#if IS_ENABLED(CONFIG_PINCTRL_MSM)
 #include <linux/pinctrl/qcom-pinctrl.h>
+#endif
 #include <linux/regulator/consumer.h>
 #if IS_ENABLED(CONFIG_QCOM_COMMAND_DB)
 #include <soc/qcom/cmd-db.h>
@@ -788,8 +790,10 @@ int cnss_get_pinctrl(struct cnss_plat_data *plat_priv)
 	int ret = 0;
 	struct device *dev;
 	struct cnss_pinctrl_info *pinctrl_info;
+#if IS_ENABLED(CONFIG_PINCTRL_MSM)
 	u32 gpio_id, i;
 	int gpio_id_n;
+#endif
 
 	dev = &plat_priv->plat_dev->dev;
 	pinctrl_info = &plat_priv->pinctrl_info;
@@ -922,6 +926,7 @@ int cnss_get_pinctrl(struct cnss_plat_data *plat_priv)
 	/* Find out and configure all those GPIOs which need to be setup
 	 * for interrupt wakeup capable
 	 */
+#if IS_ENABLED(CONFIG_PINCTRL_MSM)
 	gpio_id_n = of_property_count_u32_elems(dev->of_node, "mpm_wake_set_gpios");
 	if (gpio_id_n > 0) {
 		cnss_pr_dbg("Num of GPIOs to be setup for interrupt wakeup capable: %d\n",
@@ -947,6 +952,10 @@ int cnss_get_pinctrl(struct cnss_plat_data *plat_priv)
 	} else {
 		cnss_pr_dbg("No GPIOs to be setup for interrupt wakeup capable\n");
 	}
+#else
+	if (of_find_property(dev->of_node, "mpm_wake_set_gpios", NULL))
+		return dev_err_probe(dev, -EOPNOTSUPP, "MPM GPIO wake programming unavailable\n");
+#endif
 
 	return 0;
 out:

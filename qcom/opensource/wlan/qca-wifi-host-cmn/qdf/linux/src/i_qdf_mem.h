@@ -58,10 +58,6 @@
 #define QDF_RET_IP NULL
 #endif /* __KERNEL__ */
 #include <qdf_status.h>
-#if defined(__ANDROID_COMMON_KERNEL__) && \
-	(LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)) && defined(MSM_PLATFORM)
-#include <linux/qcom-iommu-util.h>
-#endif
 
 #if IS_ENABLED(CONFIG_ARM_SMMU)
 #include <pld_common.h>
@@ -241,6 +237,7 @@ typedef struct iommu_domain __qdf_iommu_domain_t;
 
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0))
 #if IS_ENABLED(CONFIG_QCOM_IOMMU_UTIL)
+#include <linux/qcom-iommu-util.h>
 /**
  * __qdf_iommu_attr_to_os() - Convert qdf iommu attribute to OS mapping
  *			      configurations bitmap
