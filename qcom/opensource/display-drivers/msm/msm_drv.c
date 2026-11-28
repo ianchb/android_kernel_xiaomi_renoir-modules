@@ -496,6 +496,10 @@ static int msm_drm_uninit(struct device *dev)
 	}
 
 	drm_kms_helper_poll_fini(ddev);
+	if (priv->kms_initialized) {
+		drm_atomic_helper_shutdown(ddev);
+		priv->kms_initialized = false;
+	}
 	if (kms && kms->funcs)
 		kms->funcs->debugfs_destroy(kms);
 
@@ -512,7 +516,6 @@ static int msm_drm_uninit(struct device *dev)
 	if (fbdev && priv->fbdev)
 		msm_fbdev_free(ddev);
 #endif /* CONFIG_DRM_FBDEV_EMULATION */
-	drm_atomic_helper_shutdown(ddev);
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
 	msm_irq_uninstall(ddev);
 #else
@@ -824,6 +827,7 @@ static struct msm_kms *_msm_drm_component_init_helper(
 		DISP_DEV_ERR(dev, "kms hw init failed: %d\n", ret);
 		return ERR_PTR(ret);
 	}
+	priv->kms_initialized = true;
 
 	return kms;
 }
@@ -934,6 +938,7 @@ static int msm_drm_component_init(struct device *dev)
 	kms = _msm_drm_component_init_helper(priv, ddev, dev, pdev);
 	if (IS_ERR_OR_NULL(kms)) {
 		DISP_DEV_ERR(dev, "msm_drm_component_init_helper failed\n");
+		ret = kms ? PTR_ERR(kms) : -ENODEV;
 		goto fail;
 	}
 

@@ -8,7 +8,7 @@
 #include <linux/slab.h>
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
-#include <linux/soc/qcom/llcc-qcom.h>
+#include <linux/soc/qcom/renoir-llcc.h>
 #include <linux/pm_qos.h>
 #include <soc/qcom/of_common.h>
 
@@ -3536,6 +3536,7 @@ static int sde_cache_parse_dt(struct device_node *np,
 		SDE_DEBUG("cache controller missing, will disable img cache\n");
 		return 0;
 	}
+	of_node_put(llcc_node);
 
 	for (i = 0; i < SDE_SYS_CACHE_MAX; i++) {
 		struct sde_sc_cfg *sc_cfg = &sde_cfg->sc_cfg[i];
@@ -3554,7 +3555,7 @@ static int sde_cache_parse_dt(struct device_node *np,
 		slice = llcc_slice_getd(usecase_id);
 		if (IS_ERR_OR_NULL(slice)) {
 			SDE_ERROR("failed to get system cache %ld\n", PTR_ERR(slice));
-			return -EINVAL;
+			return slice ? PTR_ERR(slice) : -ENODEV;
 		}
 
 		sc_cfg->llcc_uid = usecase_id;

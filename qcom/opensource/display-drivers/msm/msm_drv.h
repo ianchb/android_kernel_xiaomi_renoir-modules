@@ -1087,6 +1087,7 @@ struct msm_drm_private {
 
 	/* whether registered and drm_dev_unregister should be called */
 	bool registered;
+	bool kms_initialized;
 
 	/* msm drv debug root node */
 	struct dentry *debug_root;
