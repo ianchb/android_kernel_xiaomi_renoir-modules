@@ -2247,7 +2247,7 @@ err_resp:
 			send_data_rsp.status = status;
 			if (table) {
 				send_data_rsp.sglistinfo_ptr =
-					(uint32_t)virt_to_phys(table);
+					(uint32_t)ptr_svc->sglistinfo_shm.paddr;
 				send_data_rsp.sglistinfo_len =
 					SGLISTINFO_TABLE_SIZE;
 				qtee_shmbridge_flush_shm_buf(
@@ -2260,7 +2260,7 @@ err_resp:
 			send_data_rsp_64bit.status = status;
 			if (table) {
 				send_data_rsp_64bit.sglistinfo_ptr =
-					virt_to_phys(table);
+					ptr_svc->sglistinfo_shm.paddr;
 				send_data_rsp_64bit.sglistinfo_len =
 					SGLISTINFO_TABLE_SIZE;
 				qtee_shmbridge_flush_shm_buf(
@@ -2572,7 +2572,7 @@ err_resp:
 			send_data_rsp.status = status;
 			if (table) {
 				send_data_rsp.sglistinfo_ptr =
-					(uint32_t)virt_to_phys(table);
+					(uint32_t)ptr_svc->sglistinfo_shm.paddr;
 				send_data_rsp.sglistinfo_len =
 						SGLISTINFO_TABLE_SIZE;
 				qtee_shmbridge_flush_shm_buf(
@@ -2585,7 +2585,7 @@ err_resp:
 			send_data_rsp_64bit.status = status;
 			if (table) {
 				send_data_rsp_64bit.sglistinfo_ptr =
-					virt_to_phys(table);
+					ptr_svc->sglistinfo_shm.paddr;
 				send_data_rsp_64bit.sglistinfo_len =
 					SGLISTINFO_TABLE_SIZE;
 				qtee_shmbridge_flush_shm_buf(
@@ -7437,7 +7437,6 @@ static int __qseecom_qteec_issue_cmd(struct qseecom_dev_handle *data,
 	uint32_t reqd_len_sb_in = 0;
 	void *cmd_buf = NULL;
 	size_t cmd_len;
-	struct sglist_info *table = data->sglistinfo_ptr;
 	void *req_ptr = NULL;
 	void *resp_ptr = NULL;
 
@@ -7492,7 +7491,7 @@ static int __qseecom_qteec_issue_cmd(struct qseecom_dev_handle *data,
 		ireq.resp_ptr = (uint32_t)__qseecom_uvirt_to_kphys(data,
 						(uintptr_t)resp_ptr);
 		ireq.resp_len = req->resp_len;
-		ireq.sglistinfo_ptr = (uint32_t)virt_to_phys(table);
+		ireq.sglistinfo_ptr = (uint32_t)data->sglistinfo_shm.paddr;
 		ireq.sglistinfo_len = SGLISTINFO_TABLE_SIZE;
 		qtee_shmbridge_flush_shm_buf(&data->sglistinfo_shm);
 		cmd_buf = (void *)&ireq;
@@ -7517,7 +7516,7 @@ static int __qseecom_qteec_issue_cmd(struct qseecom_dev_handle *data,
 				ireq_64bit.resp_ptr, ireq_64bit.resp_len);
 			return -EFAULT;
 		}
-		ireq_64bit.sglistinfo_ptr = (uint64_t)virt_to_phys(table);
+		ireq_64bit.sglistinfo_ptr = (uint64_t)data->sglistinfo_shm.paddr;
 		ireq_64bit.sglistinfo_len = SGLISTINFO_TABLE_SIZE;
 		qtee_shmbridge_flush_shm_buf(&data->sglistinfo_shm);
 		cmd_buf = (void *)&ireq_64bit;
@@ -7633,7 +7632,6 @@ static int qseecom_qteec_invoke_modfd_cmd(struct qseecom_dev_handle *data,
 	uint32_t reqd_len_sb_in = 0;
 	void *cmd_buf = NULL;
 	size_t cmd_len;
-	struct sglist_info *table = data->sglistinfo_ptr;
 	void *req_ptr = NULL;
 	void *resp_ptr = NULL;
 
@@ -7697,7 +7695,7 @@ static int qseecom_qteec_invoke_modfd_cmd(struct qseecom_dev_handle *data,
 		ireq.resp_len = req.resp_len;
 		cmd_buf = (void *)&ireq;
 		cmd_len = sizeof(struct qseecom_qteec_ireq);
-		ireq.sglistinfo_ptr = (uint32_t)virt_to_phys(table);
+		ireq.sglistinfo_ptr = (uint32_t)data->sglistinfo_shm.paddr;
 		ireq.sglistinfo_len = SGLISTINFO_TABLE_SIZE;
 		qtee_shmbridge_flush_shm_buf(&data->sglistinfo_shm);
 	} else {
@@ -7710,7 +7708,7 @@ static int qseecom_qteec_invoke_modfd_cmd(struct qseecom_dev_handle *data,
 		ireq_64bit.resp_len = req.resp_len;
 		cmd_buf = (void *)&ireq_64bit;
 		cmd_len = sizeof(struct qseecom_qteec_64bit_ireq);
-		ireq_64bit.sglistinfo_ptr = (uint64_t)virt_to_phys(table);
+		ireq_64bit.sglistinfo_ptr = (uint64_t)data->sglistinfo_shm.paddr;
 		ireq_64bit.sglistinfo_len = SGLISTINFO_TABLE_SIZE;
 		qtee_shmbridge_flush_shm_buf(&data->sglistinfo_shm);
 	}
