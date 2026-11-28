@@ -1,0 +1,28 @@
+Shima Recovery allocation compatibility
+======================================
+
+The exporter uses the certified ACK DMA-BUF heap and DMA APIs. Its attachment,
+mmap, vmap and CPU-access structure is based on dafddb0e137a's CMA heap. Legacy
+ION ioctl definitions are from SM8350 2c0d4b8372fd. The three HLOS-accessible
+reserved CMA regions retain their original DT ownership and physical bounds:
+19 qseecom-ta, 26 user-contig, 27 qseecom. Cached and uncached allocations use
+separate named heaps. The legacy /dev/ion dispatcher also forwards heap 25 to
+the system/system-uncached providers. QSEECom pre-registers the entire three
+regions with the external QTEE provider; imported buffers are accepted only
+when they belong to this exporter and its registered region.
+
+Protected ION heaps 9, 10 and 14, audio heap 5, and combined heap masks are not
+implemented. They must not silently fall back to HLOS system memory. Android
+multimedia/secure-memory migration is separate from this Recovery subset.
+
+The provider is resident because ACK heap file descriptors do not pin the
+exporter or participate in safe heap removal. Resources are prepared before
+publication. If publishing a heap or the legacy node fails, already published
+objects retain their backing storage, allocation stays disabled, and deferred
+probe can complete the missing registrations. An incomplete heap set is never
+reported as ready. A copy_to_user failure releases both the uninstalled DMA-BUF
+and reserved fd; fd_install only follows a successful copyout.
+
+No ACK source, GKI configuration, private core structures or KMI exports are
+changed. Firmware bridge registration grants the same HLOS/TZ permissions as
+the original driver; it does not assign protected memory to HLOS.
