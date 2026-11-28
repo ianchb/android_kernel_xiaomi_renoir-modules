@@ -483,12 +483,22 @@ free_buffer:
 	return ERR_PTR(ret);
 }
 
+#ifdef RENOIR_SYSTEM_CACHED
+#define RENOIR_HEAP_NAME "system"
+#define RENOIR_HEAP_UNCACHED false
+#define RENOIR_SYNC_NAME "renoir-dma-heap-cached-sync"
+#else
+#define RENOIR_HEAP_NAME "system-uncached"
+#define RENOIR_HEAP_UNCACHED true
+#define RENOIR_SYNC_NAME "renoir-dma-heap-sync"
+#endif
+
 static struct dma_buf *system_uncached_heap_allocate(struct dma_heap *heap,
 						     unsigned long len,
 						     unsigned long fd_flags,
 						     unsigned long heap_flags)
 {
-	return system_heap_do_allocate(heap, len, fd_flags, heap_flags, true);
+	return system_heap_do_allocate(heap, len, fd_flags, heap_flags, RENOIR_HEAP_UNCACHED);
 }
 
 static const struct dma_heap_ops system_uncached_heap_ops = {
@@ -506,7 +516,7 @@ static void system_heap_sync_release(struct device *dev)
 static int system_heap_create(void)
 {
 	struct dma_heap_export_info info = {
-		.name = "system-uncached",
+		.name = RENOIR_HEAP_NAME,
 		.ops = &system_uncached_heap_ops,
 	};
 	struct dma_heap *heap;
@@ -520,7 +530,7 @@ static int system_heap_create(void)
 	init_completion(&sync->released);
 	dev = &sync->dev;
 	dev->release = system_heap_sync_release;
-	ret = dev_set_name(dev, "renoir-dma-heap-sync");
+	ret = dev_set_name(dev, RENOIR_SYNC_NAME);
 	if (ret) {
 		kfree(sync);
 		return ret;
@@ -562,5 +572,5 @@ unregister_dev:
 }
 /* The ACK heap interface cannot safely unregister open heap FDs. */
 module_init(system_heap_create);
-MODULE_DESCRIPTION("Renoir uncached system DMA-BUF heap using certified GKI KMI");
+MODULE_DESCRIPTION("Renoir " RENOIR_HEAP_NAME " DMA-BUF heap using certified GKI KMI");
 MODULE_LICENSE("GPL v2");

@@ -2,3 +2,5 @@
 ccflags-y += -Werror
 obj-m += renoir_system_heap.o
 renoir_system_heap-y := system_heap.o
+obj-m += renoir_system_cached_heap.o
+renoir_system_cached_heap-y := system_cached.o
