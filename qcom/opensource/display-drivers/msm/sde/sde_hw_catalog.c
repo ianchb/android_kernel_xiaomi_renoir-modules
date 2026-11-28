@@ -5638,5 +5638,5 @@ struct sde_mdss_cfg *sde_hw_catalog_init(struct drm_device *dev)
 
 end:
 	sde_hw_catalog_deinit(sde_cfg);
-	return NULL;
+	return ERR_PTR(rc);
 }

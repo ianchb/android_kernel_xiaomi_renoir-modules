@@ -48,6 +48,7 @@
 #include <drm/drm_auth.h>
 #include <drm/drm_probe_helper.h>
 #include <linux/version.h>
+#include <linux/soc/qcom/renoir-llcc.h>
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
 #include <drm/drm_irq.h>
 #endif
@@ -503,8 +504,6 @@ static int msm_drm_uninit(struct device *dev)
 	if (kms && kms->funcs)
 		kms->funcs->debugfs_destroy(kms);
 
-	sde_dbg_destroy();
-	debugfs_remove_recursive(priv->debug_root);
 	drm_mode_config_cleanup(ddev);
 
 	if (priv->registered) {
@@ -551,6 +550,8 @@ static int msm_drm_uninit(struct device *dev)
 	mutex_unlock(&priv->vm_client_lock);
 
 	msm_mdss_destroy(ddev);
+	sde_dbg_destroy();
+	debugfs_remove_recursive(priv->debug_root);
 
 	ddev->dev_private = NULL;
 	destroy_workqueue(priv->wq);
@@ -2232,14 +2233,36 @@ static const struct component_master_ops msm_drm_ops = {
 	.unbind = msm_drm_unbind,
 };
 
+static int msm_drm_cache_dependency_check(void)
+{
+	struct device_node *node;
+	struct llcc_slice_desc *slice;
+
+	node = of_find_node_by_name(NULL, "cache-controller");
+	if (!node)
+		return 0;
+	of_node_put(node);
+
+	slice = llcc_slice_getd(LLCC_DISP);
+	if (IS_ERR_OR_NULL(slice))
+		return slice ? PTR_ERR(slice) : -ENODEV;
+	llcc_slice_putd(slice);
+	return 0;
+}
+
 static int msm_drm_component_dependency_check(struct device *dev)
 {
 	struct device_node *node;
 	struct device_node *np = dev->of_node;
 	unsigned int i;
+	int ret;
 
 	if (!of_device_is_compatible(dev->of_node, "qcom,sde-kms"))
 		return 0;
+
+	ret = msm_drm_cache_dependency_check();
+	if (ret)
+		return dev_err_probe(dev, ret, "LLCC display slice is not ready\n");
 
 	for (i = 0; ; i++) {
 		node = of_parse_phandle(np, "connectors", i);
