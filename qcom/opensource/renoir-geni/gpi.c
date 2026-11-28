@@ -44,6 +44,7 @@
 
 /* SPI GO WD0 */
 #define TRE_SPI_GO_CMD		GENMASK(4, 0)
+#define TRE_SPI_GO_CMD_DUPLEX	7
 #define TRE_SPI_GO_CS		GENMASK(10, 8)
 #define TRE_SPI_GO_FRAG		BIT(26)
 
@@ -1670,7 +1671,7 @@ static int gpi_create_i2c_tre(struct gchan *chan, struct gpi_desc *desc,
 	unsigned int i;
 
 	/* first create config tre if applicable */
-	if (i2c->set_config) {
+	if (direction == DMA_MEM_TO_DEV && i2c->set_config) {
 		tre = &desc->tre[tre_idx];
 		tre_idx++;
 
@@ -1689,7 +1690,7 @@ static int gpi_create_i2c_tre(struct gchan *chan, struct gpi_desc *desc,
 	}
 
 	/* create the GO tre for Tx */
-	if (i2c->op == I2C_WRITE) {
+	if (direction == DMA_MEM_TO_DEV) {
 		tre = &desc->tre[tre_idx];
 		tre_idx++;
 
@@ -1706,6 +1707,8 @@ static int gpi_create_i2c_tre(struct gchan *chan, struct gpi_desc *desc,
 
 		tre->dword[3] = u32_encode_bits(TRE_TYPE_GO, TRE_FLAGS_TYPE);
 
+		if (i2c->op == I2C_READ || i2c->multi_msg)
+			tre->dword[3] |= TRE_FLAGS_LINK;
 		if (i2c->op == I2C_READ)
 			tre->dword[3] |= TRE_FLAGS_IEOB;
 		else
@@ -1772,13 +1775,17 @@ static int gpi_create_spi_tre(struct gchan *chan, struct gpi_desc *desc,
 
 		tre->dword[0] = u32_encode_bits(spi->fragmentation, TRE_SPI_GO_FRAG);
 		tre->dword[0] |= u32_encode_bits(spi->cs, TRE_SPI_GO_CS);
-		tre->dword[0] |= u32_encode_bits(spi->cmd, TRE_SPI_GO_CMD);
+		tre->dword[0] |= u32_encode_bits(spi->cmd == SPI_DUPLEX ?
+						TRE_SPI_GO_CMD_DUPLEX : spi->cmd,
+						TRE_SPI_GO_CMD);
 
 		tre->dword[1] = 0;
 
 		tre->dword[2] = u32_encode_bits(spi->rx_len, TRE_RX_LEN);
 
 		tre->dword[3] = u32_encode_bits(TRE_TYPE_GO, TRE_FLAGS_TYPE);
+		if (spi->cmd == SPI_RX || spi->cmd == SPI_DUPLEX)
+			tre->dword[3] |= TRE_FLAGS_LINK;
 		if (spi->cmd == SPI_RX)
 			tre->dword[3] |= u32_encode_bits(1, TRE_FLAGS_IEOB);
 		else
