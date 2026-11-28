@@ -423,10 +423,10 @@ static const struct dma_heap_ops cma_heap_ops = {
 
 /* Only HLOS-accessible contiguous heaps needed by Recovery are exposed here.
  * Protected heaps require a separate ownership/permission implementation. */
-static const struct { unsigned int id; const char *name; const char *uncached_name; } heap_names[] = {
-        {19, "qseecom-ta", "qseecom-ta-uncached"},
-        {26, "user-contig", "user-contig-uncached"},
-        {27, "qseecom", "qseecom-uncached"},
+static const struct { unsigned int id; const char *legacy_name; const char *name; const char *uncached_name; } heap_names[] = {
+        {1, "qsecom_ta", "qseecom-ta", "qseecom-ta-uncached"},
+        {6, "user_contig", "user-contig", "user-contig-uncached"},
+        {7, "qsecom", "qseecom", "qseecom-uncached"},
 };
 static struct cma_heap heaps[ARRAY_SIZE(heap_names) * 2];
 static struct platform_device *heap_devices[ARRAY_SIZE(heap_names)];
@@ -458,18 +458,23 @@ static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
         char cached_name[64];
         int fd, i;
 
+        if (cmd == ION_IOC_ABI_VERSION) {
+                __u32 version = 2;
+
+                return copy_to_user(ptr, &version, sizeof(version)) ? -EFAULT : 0;
+        }
         if (cmd == ION_IOC_HEAP_QUERY) {
                 if (copy_from_user(&query, ptr, sizeof(query)))
                         return -EFAULT;
                 if (query.reserved0 || query.reserved1 || query.reserved2)
                         return -EINVAL;
                 for (i = 0; i < ARRAY_SIZE(heap_names); i++) {
-                        strscpy(info[i].name, heap_names[i].name, sizeof(info[i].name));
+                        strscpy(info[i].name, heap_names[i].legacy_name, sizeof(info[i].name));
                         info[i].type = ION_HEAP_TYPE_DMA;
                         info[i].heap_id = heap_names[i].id;
                 }
                 strscpy(info[i].name, "system", sizeof(info[i].name));
-                info[i].heap_id = 25;
+                info[i].heap_id = 0;
                 info[i].type = ION_HEAP_TYPE_SYSTEM;
                 if (query.heaps && copy_to_user(u64_to_user_ptr(query.heaps), info,
                     min_t(size_t, query.cnt, ARRAY_SIZE(info)) * sizeof(info[0])))
@@ -490,7 +495,7 @@ static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
                                  data.flags & ION_FLAG_CACHED ? "" : "-uncached");
                         name = cached_name;
                 }
-        if (data.heap_id_mask == BIT(25))
+        if (data.heap_id_mask == ION_HEAP_SYSTEM)
                 name = data.flags & ION_FLAG_CACHED ? "system" : "system-uncached";
         if (!name)
                 return -EOPNOTSUPP;
@@ -544,6 +549,12 @@ static int renoir_ion_probe(struct platform_device *pdev)
 	for_each_available_child_of_node(pdev->dev.of_node, child) {
 		if (of_property_read_u32(child, "reg", &id))
 			continue;
+		/* Shima DT stores a heap mask; ION UAPI queries return its bit index. */
+		if (!is_power_of_2(id)) {
+			ret = -EINVAL;
+			goto put_node;
+		}
+		id = __ffs(id);
 		for (i = 0; i < ARRAY_SIZE(heap_names); i++)
 			if (id == heap_names[i].id)
 				break;
