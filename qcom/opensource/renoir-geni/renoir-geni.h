@@ -43,13 +43,11 @@ static int renoir_geni_get_wrapper(struct geni_se *se, struct device **payload_d
 	state = READ_ONCE(link->status);
 	if (state != DL_STATE_CONSUMER_PROBE && state != DL_STATE_ACTIVE &&
 	    state != DL_STATE_AVAILABLE) {
-		device_link_del(link);
 		put_device(&wrapper->dev);
 		return -EPROBE_DEFER;
 	}
 	se->wrapper = dev_get_drvdata(&wrapper->dev);
 	if (!se->wrapper) {
-		device_link_del(link);
 		put_device(&wrapper->dev);
 		return -EPROBE_DEFER;
 	}
