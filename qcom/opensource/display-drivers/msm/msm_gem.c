@@ -665,7 +665,7 @@ int msm_gem_dumb_create(struct drm_file *file, struct drm_device *dev,
 	args->pitch = align_pitch(args->width, args->bpp);
 	args->size  = PAGE_ALIGN(args->pitch * args->height);
 	return msm_gem_new_handle(dev, file, args->size,
-			MSM_BO_SCANOUT | MSM_BO_CACHED, &args->handle, "dumb");
+			MSM_BO_SCANOUT | MSM_BO_WC, &args->handle, "dumb");
 }
 
 int msm_gem_dumb_map_offset(struct drm_file *file, struct drm_device *dev,
@@ -738,8 +738,15 @@ static void *get_vaddr(struct drm_gem_object *obj, unsigned madv)
 			msm_obj->vaddr = dma_buf_vmap(obj->import_attach->dmabuf);
 #endif
 		} else {
+			pgprot_t prot = PAGE_KERNEL;
+
+			/* Match the CPU mapping attributes used by mmap. */
+			if (msm_obj->flags & MSM_BO_WC)
+				prot = pgprot_writecombine(prot);
+			else if (msm_obj->flags & MSM_BO_UNCACHED)
+				prot = pgprot_noncached(prot);
 			msm_obj->vaddr = vmap(pages, obj->size >> PAGE_SHIFT,
-				VM_MAP, PAGE_KERNEL);
+				VM_MAP, prot);
 		}
 
 		if (msm_obj->vaddr == NULL) {
