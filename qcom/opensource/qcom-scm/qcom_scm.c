@@ -1520,3 +1520,46 @@ subsys_initcall(qcom_scm_init);
 
 MODULE_DESCRIPTION("Qualcomm Technologies, Inc. SCM driver");
 MODULE_LICENSE("GPL v2");
+
+/* The legacy QSEE transport is a vendor interface, not an ACK export. */
+struct qseecom_scm_desc {
+        u32 arginfo;
+        u64 args[10];
+        u64 ret[3];
+};
+int qcom_scm_qseecom_call(u32 cmd_id, struct qseecom_scm_desc *data, bool retry)
+{
+        struct qcom_scm_desc desc = {
+                .owner = (cmd_id >> 24) & 0x3f,
+                .svc = (cmd_id >> 8) & 0xff, .cmd = cmd_id & 0xff,
+                .arginfo = data->arginfo, .no_retry = !retry,
+        };
+        struct qcom_scm_res res = {};
+        int ret;
+
+        if (!__scm)
+                return -EPROBE_DEFER;
+        memcpy(desc.args, data->args, sizeof(desc.args));
+        ret = qcom_scm_call(__scm->dev, &desc, &res);
+        memcpy(data->ret, res.result, sizeof(data->ret));
+        return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_qseecom_call);
+
+int shima_scm_create_bridge(u64 ns, u64 secure, u64 size_flags, u64 vmids, u64 *handle)
+{
+        struct qcom_scm_desc desc = {
+                .svc = QCOM_SCM_SVC_MP, .cmd = SHM_BRIDGE_CREATE,
+                .owner = ARM_SMCCC_OWNER_SIP, .arginfo = QCOM_SCM_ARGS(4),
+                .args = { ns, secure, size_flags, vmids },
+        };
+        struct qcom_scm_res res = {};
+        int ret;
+
+        if (!__scm)
+                return -EPROBE_DEFER;
+        ret = qcom_scm_call(__scm->dev, &desc, &res);
+        if (!ret && !res.result[0])
+                *handle = res.result[1];
+        return ret ?: res.result[0];
+}

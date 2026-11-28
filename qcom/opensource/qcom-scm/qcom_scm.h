@@ -50,6 +50,7 @@ struct qcom_scm_desc {
 	u32 arginfo;
 	u64 args[MAX_QCOM_SCM_ARGS];
 	u32 owner;
+	bool no_retry;
 };
 
 /**
@@ -158,4 +159,5 @@ int shima_scm_enable_bridge(void);
 int shima_scm_register_bridge(dma_addr_t address, size_t size, bool hypervisor, u64 *handle);
 int shima_scm_unregister_bridge(u64 handle);
 
+int shima_scm_create_bridge(u64 ns, u64 secure, u64 size_flags, u64 vmids, u64 *handle);
 #endif

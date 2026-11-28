@@ -149,7 +149,13 @@ int __scm_smc_call(struct device *dev, const struct qcom_scm_desc *desc,
 		smc.args[SCM_SMC_LAST_REG_IDX] = args_phys;
 	}
 
-	__scm_smc_do(&smc, &smc_res, atomic);
+	if (desc->no_retry && !atomic) {
+                mutex_lock(&qcom_scm_lock);
+                __scm_smc_do_quirk(&smc, &smc_res);
+                mutex_unlock(&qcom_scm_lock);
+        } else {
+                __scm_smc_do(&smc, &smc_res, atomic);
+        }
 
 	if (shm.vaddr) {
 		qtee_shmbridge_free_shm(&shm);

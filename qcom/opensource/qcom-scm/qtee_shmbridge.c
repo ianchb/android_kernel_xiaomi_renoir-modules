@@ -3,6 +3,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/genalloc.h>
 #include <linux/module.h>
+#include <linux/slab.h>
 #include <linux/sizes.h>
 #include <linux/of.h>
 #include <linux/overflow.h>
@@ -27,6 +28,23 @@ static DEFINE_MUTEX(bridge_lifecycle_lock);
 static DECLARE_WAIT_QUEUE_HEAD(bridge_wait);
 static atomic_t bridge_users = ATOMIC_INIT(0);
 static bool bridge_online;
+static bool bridge_ready;
+
+struct shima_registered_bridge {
+        struct list_head list;
+        phys_addr_t address;
+        u64 handle;
+};
+static LIST_HEAD(extra_bridges);
+
+
+
+
+bool qtee_shmbridge_is_ready(void)
+{
+	return smp_load_acquire(&bridge_ready);
+}
+EXPORT_SYMBOL_GPL(qtee_shmbridge_is_ready);
 
 bool qtee_shmbridge_is_enabled(void)
 {
@@ -155,6 +173,8 @@ static int shima_bridge_unregister(struct platform_device *pdev)
 
 	if (!platform_get_drvdata(pdev))
 		return 0;
+	if (!list_empty(&extra_bridges))
+		return -EBUSY;
 	spin_lock_irqsave(&bridge_lock, flags);
 	smp_store_release(&bridge_online, false);
 	spin_unlock_irqrestore(&bridge_lock, flags);
@@ -178,6 +198,8 @@ static int shima_bridge_probe(struct platform_device *pdev)
 
 	mutex_lock(&bridge_lifecycle_lock);
 	ret = shima_bridge_register(pdev);
+	if (!ret)
+		smp_store_release(&bridge_ready, true);
 	mutex_unlock(&bridge_lifecycle_lock);
 	return ret;
 }
@@ -188,6 +210,8 @@ static int shima_bridge_remove(struct platform_device *pdev)
 
 	mutex_lock(&bridge_lifecycle_lock);
 	ret = shima_bridge_unregister(pdev);
+	if (!ret)
+		smp_store_release(&bridge_ready, false);
 	mutex_unlock(&bridge_lifecycle_lock);
 	return ret;
 }
@@ -206,3 +230,98 @@ struct platform_driver shima_bridge_driver = {
 		.suppress_bind_attrs = true,
 	},
 };
+
+int qtee_shmbridge_query(phys_addr_t address)
+{
+        struct shima_registered_bridge *entry;
+        int ret = 0;
+
+        mutex_lock(&bridge_lifecycle_lock);
+        list_for_each_entry(entry, &extra_bridges, list)
+                if (entry->address == address) {
+                        ret = -EEXIST;
+                        break;
+                }
+        mutex_unlock(&bridge_lifecycle_lock);
+        return ret;
+}
+EXPORT_SYMBOL_GPL(qtee_shmbridge_query);
+
+int qtee_shmbridge_register(phys_addr_t address, size_t size, u32 *vmids,
+                          u32 *perms, u32 count, u32 tz_perm, u64 *handle)
+{
+        struct shima_registered_bridge *entry, *old;
+        u64 ns_perms = 0, ns_vmids = 0, size_flags;
+        unsigned int i;
+        int ret;
+
+        if (!handle || !vmids || !perms || !count || count > 4 ||
+            !PAGE_ALIGNED(address) || !size || !PAGE_ALIGNED(size) || tz_perm > 7)
+                return -EINVAL;
+        for (i = 0; i < count; i++) {
+                if (vmids[i] > 0xffff || perms[i] > 7)
+                        return -EINVAL;
+                ns_vmids = (ns_vmids << 16) | vmids[i];
+                ns_perms = (ns_perms << 3) | perms[i];
+        }
+        entry = kzalloc(sizeof(*entry), GFP_KERNEL);
+        if (!entry)
+                return -ENOMEM;
+        mutex_lock(&bridge_lifecycle_lock);
+        if (!bridge_online) {
+                ret = -EPROBE_DEFER;
+                goto free_entry;
+        }
+        list_for_each_entry(old, &extra_bridges, list)
+                if (old->address == address) {
+                        ret = -EEXIST;
+                        goto free_entry;
+                }
+        size_flags = size | (count << 9);
+        if (of_property_read_bool(bridge.dev->of_node, "qcom,support-hypervisor"))
+                size_flags |= BIT(1) | (QCOM_SCM_PERM_RW << 2);
+        ret = shima_scm_create_bridge(address | ns_perms, address | tz_perm,
+                                     size_flags, ns_vmids, handle);
+        if (ret) {
+                ret = ret > 0 ? -EIO : ret;
+                goto free_entry;
+        }
+        entry->address = address;
+        entry->handle = *handle;
+        list_add_tail(&entry->list, &extra_bridges);
+        mutex_unlock(&bridge_lifecycle_lock);
+        return 0;
+free_entry:
+        mutex_unlock(&bridge_lifecycle_lock);
+        kfree(entry);
+        return ret;
+}
+EXPORT_SYMBOL_GPL(qtee_shmbridge_register);
+
+int qtee_shmbridge_deregister(u64 handle)
+{
+        struct shima_registered_bridge *entry;
+        int ret = -ENOENT;
+
+        mutex_lock(&bridge_lifecycle_lock);
+        list_for_each_entry(entry, &extra_bridges, list) {
+                if (entry->handle != handle)
+                        continue;
+                ret = shima_scm_unregister_bridge(handle);
+                if (!ret) {
+                        list_del(&entry->list);
+                        kfree(entry);
+                }
+                break;
+        }
+        mutex_unlock(&bridge_lifecycle_lock);
+        return ret > 0 ? -EIO : ret;
+}
+EXPORT_SYMBOL_GPL(qtee_shmbridge_deregister);
+
+void qtee_shmbridge_flush_shm_buf(struct qtee_shm *shm)
+{
+        /* The default pool is allocated with the coherent DMA API. */
+        dma_wmb();
+}
+EXPORT_SYMBOL_GPL(qtee_shmbridge_flush_shm_buf);
