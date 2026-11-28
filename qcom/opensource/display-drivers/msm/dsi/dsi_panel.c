@@ -5522,6 +5522,7 @@ int dsi_panel_enable(struct dsi_panel *panel)
 		}
 	}
 	panel->panel_initialized = true;
+	panel->power_mode = SDE_MODE_DPMS_ON;
 	panel->mi_cfg.panel_state = PANEL_STATE_ON;
 	panel->mi_cfg.nedd_auto_update_gamma = false;
 	panel->mi_cfg.first_timing_switch = true;
