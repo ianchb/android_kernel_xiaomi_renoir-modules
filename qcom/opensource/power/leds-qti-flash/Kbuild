@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+RENOIR_VENDOR_INCLUDE ?= $(src)/../../include
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+ccflags-y += -DCONFIG_QTI_BATTERY_CHARGER_MODULE=1 -DCONFIG_LEDS_QTI_FLASH_MODULE=1
+obj-m += leds-qti-flash.o
