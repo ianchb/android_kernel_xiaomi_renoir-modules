@@ -1,4 +1,4 @@
 # SPDX-License-Identifier: GPL-2.0-only
 ccflags-y += -I$(src)/../include
 obj-m += qcom-scm.o
-qcom-scm-y := qcom_scm.o qcom_scm-smc.o qcom_scm-legacy.o
+qcom-scm-y := qcom_scm.o qcom_scm-smc.o qcom_scm-legacy.o qtee_shmbridge.o

@@ -152,4 +152,10 @@ static inline int qcom_scm_remap_error(int err)
 	return -EINVAL;
 }
 
+struct platform_driver;
+extern struct platform_driver shima_bridge_driver;
+int shima_scm_enable_bridge(void);
+int shima_scm_register_bridge(dma_addr_t address, size_t size, bool hypervisor, u64 *handle);
+int shima_scm_unregister_bridge(u64 handle);
+
 #endif

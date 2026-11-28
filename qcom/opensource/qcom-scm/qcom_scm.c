@@ -792,6 +792,54 @@ int qcom_scm_mem_protect_video_var(u32 cp_start, u32 cp_size,
 }
 EXPORT_SYMBOL(qcom_scm_mem_protect_video_var);
 
+#define SHM_BRIDGE_ENABLE	0x1c
+#define SHM_BRIDGE_DELETE	0x1d
+#define SHM_BRIDGE_CREATE	0x1e
+
+int shima_scm_enable_bridge(void)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_MP, .cmd = SHM_BRIDGE_ENABLE,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+	struct qcom_scm_res res;
+	int ret = qcom_scm_call(__scm->dev, &desc, &res);
+
+	return ret ?: res.result[0];
+}
+
+int shima_scm_register_bridge(dma_addr_t address, size_t size, bool hypervisor, u64 *handle)
+{
+	u64 perms = QCOM_SCM_PERM_RW;
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_MP, .cmd = SHM_BRIDGE_CREATE,
+		.owner = ARM_SMCCC_OWNER_SIP, .arginfo = QCOM_SCM_ARGS(4),
+		.args = { address | (hypervisor ? 0 : perms), address | perms,
+			  size | (hypervisor ? BIT(1) | (perms << 2) : BIT(9)),
+			  hypervisor ? 0 : QCOM_SCM_VMID_HLOS },
+	};
+	struct qcom_scm_res res;
+	int ret = qcom_scm_call(__scm->dev, &desc, &res);
+
+	if (ret || res.result[0])
+		return ret ?: res.result[0];
+	*handle = res.result[1];
+	return 0;
+}
+
+int shima_scm_unregister_bridge(u64 handle)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_MP, .cmd = SHM_BRIDGE_DELETE,
+		.owner = ARM_SMCCC_OWNER_SIP, .arginfo = QCOM_SCM_ARGS(1),
+		.args = { handle },
+	};
+	struct qcom_scm_res res;
+	int ret = qcom_scm_call(__scm->dev, &desc, &res);
+
+	return ret ?: res.result[0];
+}
+
 int qcom_scm_mem_protect_sd_ctrl(u32 devid, phys_addr_t mem_addr,
 			       u64 mem_size, u32 vmid)
 {
@@ -1462,7 +1510,11 @@ static struct platform_driver qcom_scm_driver = {
 
 static int __init qcom_scm_init(void)
 {
-	return platform_driver_register(&qcom_scm_driver);
+	static struct platform_driver * const drivers[] = {
+		&shima_bridge_driver, &qcom_scm_driver,
+	};
+
+	return platform_register_drivers(drivers, ARRAY_SIZE(drivers));
 }
 subsys_initcall(qcom_scm_init);
 

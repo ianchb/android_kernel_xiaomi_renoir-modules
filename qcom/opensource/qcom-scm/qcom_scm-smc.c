@@ -12,6 +12,7 @@
 #include <linux/arm-smccc.h>
 #include <linux/dma-mapping.h>
 
+#include <linux/qtee_shmbridge.h>
 #include "qcom_scm.h"
 
 /**
@@ -87,6 +88,8 @@ int __scm_smc_call(struct device *dev, const struct qcom_scm_desc *desc,
 	dma_addr_t args_phys = 0;
 	void *args_virt = NULL;
 	size_t alloc_len;
+	struct qtee_shm shm = {};
+	int ret;
 	gfp_t flag = atomic ? GFP_ATOMIC : GFP_KERNEL;
 	u32 smccc_call_type = atomic ? ARM_SMCCC_FAST_CALL : ARM_SMCCC_STD_CALL;
 	u32 qcom_smccc_convention = (qcom_convention == SMC_CONVENTION_ARM_32) ?
@@ -105,10 +108,18 @@ int __scm_smc_call(struct device *dev, const struct qcom_scm_desc *desc,
 
 	if (unlikely(arglen > SCM_SMC_N_REG_ARGS)) {
 		alloc_len = SCM_SMC_N_EXT_ARGS * sizeof(u64);
-		args_virt = kzalloc(PAGE_ALIGN(alloc_len), flag);
-
-		if (!args_virt)
-			return -ENOMEM;
+		if (qtee_shmbridge_is_enabled()) {
+			ret = qtee_shmbridge_allocate_shm(alloc_len, &shm);
+			if (ret)
+				return ret;
+			args_virt = shm.vaddr;
+		} else {
+			if (!dev)
+				return -EPROBE_DEFER;
+			args_virt = kzalloc(PAGE_ALIGN(alloc_len), flag);
+			if (!args_virt)
+				return -ENOMEM;
+		}
 
 		if (qcom_smccc_convention == ARM_SMCCC_SMC_32) {
 			__le32 *args = args_virt;
@@ -124,12 +135,15 @@ int __scm_smc_call(struct device *dev, const struct qcom_scm_desc *desc,
 						      SCM_SMC_FIRST_EXT_IDX]);
 		}
 
-		args_phys = dma_map_single(dev, args_virt, alloc_len,
-					   DMA_TO_DEVICE);
-
-		if (dma_mapping_error(dev, args_phys)) {
-			kfree(args_virt);
-			return -ENOMEM;
+		if (shm.vaddr) {
+			dma_wmb();
+			args_phys = shm.paddr;
+		} else {
+			args_phys = dma_map_single(dev, args_virt, alloc_len, DMA_TO_DEVICE);
+			if (dma_mapping_error(dev, args_phys)) {
+				kfree(args_virt);
+				return -ENOMEM;
+			}
 		}
 
 		smc.args[SCM_SMC_LAST_REG_IDX] = args_phys;
@@ -137,7 +151,9 @@ int __scm_smc_call(struct device *dev, const struct qcom_scm_desc *desc,
 
 	__scm_smc_do(&smc, &smc_res, atomic);
 
-	if (args_virt) {
+	if (shm.vaddr) {
+		qtee_shmbridge_free_shm(&shm);
+	} else if (args_virt) {
 		dma_unmap_single(dev, args_phys, alloc_len, DMA_TO_DEVICE);
 		kfree(args_virt);
 	}
