@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+RENOIR_VENDOR_INCLUDE ?= $(src)/../include
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+ccflags-y += -DCONFIG_MHI_BUS_MODULE=1 -DCONFIG_MHI_BUS_MISC=1 -DCONFIG_IPC_LOGGING=1 -DCONFIG_PCI_MSM_MODULE=1
+obj-m += mhi.o
+mhi-y := init.o main.o pm.o boot.o misc.o
