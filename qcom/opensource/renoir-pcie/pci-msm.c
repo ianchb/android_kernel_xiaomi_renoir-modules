@@ -4491,6 +4491,12 @@ static int msm_pcie_get_vreg(struct msm_pcie_dev_t *pcie_dev)
 	for (i = 0; i < MSM_PCIE_MAX_VREG; i++) {
 		struct msm_pcie_vreg_info_t *vreg_info = &pcie_dev->vreg[i];
 
+		/* Shima names this rail by the older PHY's nominal voltage. */
+		if (!strcmp(vreg_info->name, "vreg-1p2") &&
+		    !of_find_property(pdev->dev.of_node, "vreg-1p2-supply", NULL) &&
+		    of_find_property(pdev->dev.of_node, "vreg-1p8-supply", NULL))
+			vreg_info->name = "vreg-1p8";
+
 		vreg_info->hdl = devm_regulator_get_optional(&pdev->dev,
 						vreg_info->name);
 
@@ -4535,7 +4541,12 @@ static int msm_pcie_get_vreg(struct msm_pcie_dev_t *pcie_dev)
 		}
 	}
 
-	pcie_dev->gdsc_core = devm_regulator_get(&pdev->dev, "gdsc-core-vdd");
+	if (of_find_property(pdev->dev.of_node, "gdsc-core-vdd-supply", NULL))
+		pcie_dev->gdsc_core = devm_regulator_get(&pdev->dev, "gdsc-core-vdd");
+	else if (of_find_property(pdev->dev.of_node, "gdsc-vdd-supply", NULL))
+		pcie_dev->gdsc_core = devm_regulator_get(&pdev->dev, "gdsc-vdd");
+	else
+		return dev_err_probe(&pdev->dev, -ENODEV, "missing core GDSC supply\n");
 
 	if (IS_ERR(pcie_dev->gdsc_core)) {
 		PCIE_ERR(pcie_dev, "PCIe: RC%d: Failed to get %s GDSC-CORE:%ld\n",
@@ -4547,17 +4558,13 @@ static int msm_pcie_get_vreg(struct msm_pcie_dev_t *pcie_dev)
 		return PTR_ERR(pcie_dev->gdsc_core);
 	}
 
-	pcie_dev->gdsc_phy = devm_regulator_get(&pdev->dev, "gdsc-phy-vdd");
+	pcie_dev->gdsc_phy = devm_regulator_get_optional(&pdev->dev, "gdsc-phy-vdd");
 
 	if (IS_ERR(pcie_dev->gdsc_phy)) {
-		PCIE_ERR(pcie_dev, "PCIe: RC%d: Failed to get %s GDSC-PHY:%ld\n",
-			 pcie_dev->rc_idx, pdev->name,
-			 PTR_ERR(pcie_dev->gdsc_phy));
-		if (PTR_ERR(pcie_dev->gdsc_phy) == -EPROBE_DEFER) {
-			PCIE_DBG(pcie_dev, "PCIe: EPROBE_DEFER for %s GDSC-PHY\n",
-				pdev->name);
-			return PTR_ERR(pcie_dev->gdsc_phy);
-		}
+		if (PTR_ERR(pcie_dev->gdsc_phy) != -ENODEV)
+			return dev_err_probe(&pdev->dev, PTR_ERR(pcie_dev->gdsc_phy),
+					     "cannot acquire PHY GDSC\n");
+		pcie_dev->gdsc_phy = NULL;
 	}
 
 	return 0;
@@ -7960,6 +7967,7 @@ static int msm_pcie_remove(struct platform_device *pdev)
 		pci_load_and_free_saved_state(msm_pcie_dev[rc_idx].dev,
 				      &msm_pcie_dev[rc_idx].default_state);
 
+	msm_pcie_sysfs_exit(&msm_pcie_dev[rc_idx]);
 	msm_pcie_irq_deinit(&msm_pcie_dev[rc_idx]);
 	msm_pcie_vreg_deinit(&msm_pcie_dev[rc_idx]);
 	msm_pcie_clk_deinit(&msm_pcie_dev[rc_idx]);
@@ -9219,6 +9227,25 @@ static struct i2c_driver pcie_i2c_ctrl_driver = {
 
 #endif
 
+static bool pcie_rpmsg_registered;
+#ifdef CONFIG_I2C
+static bool pcie_i2c_registered;
+#endif
+
+static void pcie_destroy_ipc_logs(void)
+{
+	int i;
+
+	for (i = 0; i < MAX_RC_NUM; i++) {
+		if (msm_pcie_dev[i].ipc_log)
+			ipc_log_context_destroy(msm_pcie_dev[i].ipc_log);
+		if (msm_pcie_dev[i].ipc_log_long)
+			ipc_log_context_destroy(msm_pcie_dev[i].ipc_log_long);
+		if (msm_pcie_dev[i].ipc_log_dump)
+			ipc_log_context_destroy(msm_pcie_dev[i].ipc_log_dump);
+	}
+}
+
 static int __init pcie_init(void)
 {
 	int ret = 0, i;
@@ -9285,6 +9312,8 @@ static int __init pcie_init(void)
 	ret = i2c_add_driver(&pcie_i2c_ctrl_driver);
 	if (ret != 0)
 		pr_info("Failed to add i2c ctrl driver: %d\n", ret);
+	else
+		pcie_i2c_registered = true;
 #endif
 
 	crc8_populate_msb(msm_pcie_crc8_table, MSM_PCIE_CRC8_POLYNOMIAL);
@@ -9293,12 +9322,14 @@ static int __init pcie_init(void)
 
 	ret = pci_register_driver(&msm_pci_driver);
 	if (ret)
-		return ret;
+		goto destroy_debugfs;
 
 	mpcie_wq = alloc_ordered_workqueue("mpcie_wq",
 						WQ_MEM_RECLAIM | WQ_HIGHPRI);
-	if (!mpcie_wq)
-		return -ENOMEM;
+	if (!mpcie_wq) {
+		ret = -ENOMEM;
+		goto unregister_pci;
+	}
 
 	INIT_WORK(&pcie_drv.drv_connect, msm_pcie_drv_connect_worker);
 	pcie_drv.msm_pcie_dev = msm_pcie_dev;
@@ -9308,32 +9339,46 @@ static int __init pcie_init(void)
 		pr_warn("PCIe: DRV: failed to register with rpmsg: ret: %d\n",
 			ret);
 
-	ret = platform_driver_register(&msm_pcie_driver);
-	if (ret)
-		destroy_workqueue(mpcie_wq);
+	else
+		pcie_rpmsg_registered = true;
 
+	ret = platform_driver_register(&msm_pcie_driver);
+	if (!ret)
+		return 0;
+
+	if (pcie_rpmsg_registered)
+		unregister_rpmsg_driver(&msm_pcie_drv_rpmsg_driver);
+	cancel_work_sync(&pcie_drv.drv_connect);
+	destroy_workqueue(mpcie_wq);
+unregister_pci:
+	pci_unregister_driver(&msm_pci_driver);
+destroy_debugfs:
+	msm_pcie_debugfs_exit();
+#ifdef CONFIG_I2C
+	if (pcie_i2c_registered)
+		i2c_del_driver(&pcie_i2c_ctrl_driver);
+#endif
+	pcie_destroy_ipc_logs();
 	return ret;
 }
 
 static void __exit pcie_exit(void)
 {
-	int i;
-
 	pr_info("PCIe: %s\n", __func__);
 
+	if (pcie_rpmsg_registered)
+		unregister_rpmsg_driver(&msm_pcie_drv_rpmsg_driver);
+	cancel_work_sync(&pcie_drv.drv_connect);
+	pci_unregister_driver(&msm_pci_driver);
+	platform_driver_unregister(&msm_pcie_driver);
 #ifdef CONFIG_I2C
-	i2c_del_driver(&pcie_i2c_ctrl_driver);
+	if (pcie_i2c_registered)
+		i2c_del_driver(&pcie_i2c_ctrl_driver);
 #endif
-
 	if (mpcie_wq)
 		destroy_workqueue(mpcie_wq);
-
-	platform_driver_unregister(&msm_pcie_driver);
-
 	msm_pcie_debugfs_exit();
-
-	for (i = 0; i < MAX_RC_NUM; i++)
-		msm_pcie_sysfs_exit(&msm_pcie_dev[i]);
+	pcie_destroy_ipc_logs();
 }
 
 subsys_initcall_sync(pcie_init);
