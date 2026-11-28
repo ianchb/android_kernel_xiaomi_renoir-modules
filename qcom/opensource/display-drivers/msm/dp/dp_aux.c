@@ -730,7 +730,11 @@ static void dp_aux_deregister(struct dp_aux *dp_aux)
 	}
 
 	aux = container_of(dp_aux, struct dp_aux_private, dp_aux);
+	if (!dp_aux->drm_aux)
+		return;
+
 	drm_dp_aux_unregister(&aux->drm_aux);
+	dp_aux->drm_aux = NULL;
 }
 
 static void dp_aux_set_sim_mode(struct dp_aux *dp_aux,
@@ -935,6 +939,7 @@ void dp_aux_put(struct dp_aux *dp_aux)
 
 	aux = container_of(dp_aux, struct dp_aux_private, dp_aux);
 
+	dp_aux_deregister(dp_aux);
 	mutex_destroy(&aux->mutex);
 
 	devm_kfree(aux->dev, aux);

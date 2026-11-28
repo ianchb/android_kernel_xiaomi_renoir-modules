@@ -2328,26 +2328,37 @@ skip_node_name:
 	return rc;
 error_hpd_reg:
 	dp_debug_put(dp->debug);
+	dp->debug = NULL;
 error_debug:
 	dp_hpd_put(dp->hpd);
+	dp->hpd = NULL;
 error_hpd:
 	dp_audio_put(dp->panel->audio);
+	dp->panel->audio = NULL;
 error_audio:
 	dp_ctrl_put(dp->ctrl);
+	dp->ctrl = NULL;
 error_ctrl:
 	dp_panel_put(dp->panel);
+	dp->panel = NULL;
 error_panel:
 	dp_link_put(dp->link);
+	dp->link = NULL;
 error_link:
 	dp_power_put(dp->power);
+	dp->power = NULL;
 error_power:
 	dp_pll_put(dp->pll);
+	dp->pll = NULL;
 error_pll:
 	dp_aux_put(dp->aux);
+	dp->aux = NULL;
 error_aux:
 	dp_catalog_put(dp->catalog);
+	dp->catalog = NULL;
 error_catalog:
 	dp_parser_put(dp->parser);
+	dp->parser = NULL;
 error:
 	mutex_destroy(&dp->session_lock);
 	return rc;
