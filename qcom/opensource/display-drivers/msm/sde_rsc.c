@@ -19,7 +19,7 @@
 #include <linux/uaccess.h>
 #include <linux/module.h>
 
-#include <soc/qcom/rpmh.h>
+#include <soc/qcom/rpmh-shima.h>
 #include "msm_drv.h"
 #include "sde_rsc_priv.h"
 #include "sde_dbg.h"
@@ -1092,7 +1092,13 @@ int sde_rsc_client_trigger_vote(struct sde_rsc_client *caller_client,
 			sde_power_data_bus_set_quota(&rsc->phandle,
 				i, rsc->bw_config.ab_vote[i],
 				rsc->bw_config.ib_vote[i]);
-		rpmh_write_sleep_and_wake(rsc->rpmh_dev);
+		rc = rpmh_write_sleep_and_wake(rsc->rpmh_dev);
+		if (rc) {
+			rsc->update_tcs_content = true;
+			if (rsc->hw_ops.tcs_use_ok)
+				rsc->hw_ops.tcs_use_ok(rsc);
+			goto tcs_wait_failed;
+		}
 	}
 
 	if (rsc->version >= SDE_RSC_REV_5 && !delta_vote)

@@ -323,7 +323,7 @@ static int _sde_kms_scm_call(struct sde_kms *sde_kms, int vmid)
 		ret = qtee_shmbridge_allocate_shm(num_sids * sizeof(uint32_t),
 			&shm);
 		if (ret)
-			return -ENOMEM;
+			return ret;
 
 		sec_sid = (uint32_t *) shm.vaddr;
 		mem_addr = shm.paddr;
@@ -347,19 +347,24 @@ static int _sde_kms_scm_call(struct sde_kms *sde_kms, int vmid)
 		SDE_DEBUG("sid_mask[%d]: %d\n", i, sec_sid[i]);
 	}
 
-	ret = dma_coerce_mask_and_coherent(&dummy, DMA_BIT_MASK(64));
-	if (ret) {
-		SDE_ERROR("Failed to set dma mask for dummy dev %d\n", ret);
-		goto map_error;
-	}
-	set_dma_ops(&dummy, NULL);
+	if (qtee_en) {
+		dma_wmb();
+	} else {
+		ret = dma_coerce_mask_and_coherent(&dummy, DMA_BIT_MASK(64));
+		if (ret) {
+			SDE_ERROR("Failed to set dma mask for dummy dev %d\n", ret);
+			goto map_error;
+		}
+		set_dma_ops(&dummy, NULL);
 
-	dma_handle = dma_map_single(&dummy, sec_sid,
-				num_sids * sizeof(uint32_t), DMA_TO_DEVICE);
-	if (dma_mapping_error(&dummy, dma_handle)) {
-		SDE_ERROR("dma_map_single for dummy dev failed vmid 0x%x\n",
-									vmid);
-		goto map_error;
+		dma_handle = dma_map_single(&dummy, sec_sid,
+					num_sids * sizeof(uint32_t), DMA_TO_DEVICE);
+		if (dma_mapping_error(&dummy, dma_handle)) {
+			SDE_ERROR("dma_map_single for dummy dev failed vmid 0x%x\n",
+										vmid);
+			ret = -EIO;
+			goto map_error;
+		}
 	}
 	SDE_DEBUG("calling scm_call for vmid 0x%x, num_sids %d, qtee_en %d",
 				vmid, num_sids, qtee_en);
@@ -372,7 +377,8 @@ static int _sde_kms_scm_call(struct sde_kms *sde_kms, int vmid)
 	SDE_EVT32(MEM_PROTECT_SD_CTRL_SWITCH, MDP_DEVICE_ID, mem_size,
 			vmid, qtee_en, num_sids, ret);
 
-	dma_unmap_single(&dummy, dma_handle,
+	if (!qtee_en)
+		dma_unmap_single(&dummy, dma_handle,
 				num_sids * sizeof(uint32_t), DMA_TO_DEVICE);
 
 map_error:

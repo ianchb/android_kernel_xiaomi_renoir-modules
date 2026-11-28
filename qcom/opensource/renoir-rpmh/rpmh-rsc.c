@@ -28,6 +28,7 @@
 #include <dt-bindings/soc/qcom,rpmh-rsc.h>
 
 #include "rpmh-internal.h"
+#include <soc/qcom/rpmh-shima.h>
 
 #define CREATE_TRACE_POINTS
 #include "trace-rpmh.h"
@@ -614,10 +615,14 @@ int rpmh_rsc_send_data(struct rsc_drv *drv, const struct tcs_request *msg)
 
 	spin_lock_irq(&drv->lock);
 
-	/* Wait forever for a free tcs. It better be there eventually! */
 	wait_event_lock_irq(drv->tcs_wait,
+			    drv->in_solver_mode ||
 			    (tcs_id = claim_tcs_for_req(drv, tcs, msg)) >= 0,
 			    drv->lock);
+	if (drv->in_solver_mode) {
+		spin_unlock_irq(&drv->lock);
+		return -EBUSY;
+	}
 
 	tcs->req[tcs_id - tcs->offset] = msg;
 	set_bit(tcs_id, drv->tcs_in_use);
@@ -751,6 +756,34 @@ static bool rpmh_rsc_ctrlr_is_busy(struct rsc_drv *drv)
 
 	return set < max;
 }
+
+int rpmh_mode_solver_set(const struct device *dev, bool enable)
+{
+	struct rsc_drv *drv = dev_get_drvdata(dev->parent);
+
+	spin_lock_irq(&drv->lock);
+	wait_event_lock_irq(drv->tcs_wait, !rpmh_rsc_ctrlr_is_busy(drv), drv->lock);
+	drv->in_solver_mode = enable;
+	wake_up_all(&drv->tcs_wait);
+	spin_unlock_irq(&drv->lock);
+	return 0;
+}
+EXPORT_SYMBOL_GPL(rpmh_mode_solver_set);
+
+int rpmh_write_sleep_and_wake(const struct device *dev)
+{
+	struct rsc_drv *drv = dev_get_drvdata(dev->parent);
+	int ret;
+
+	spin_lock_irq(&drv->lock);
+	wait_event_lock_irq(drv->tcs_wait, !rpmh_rsc_ctrlr_is_busy(drv), drv->lock);
+	spin_lock(&drv->client.cache_lock);
+	ret = rpmh_flush_locked(&drv->client);
+	spin_unlock(&drv->client.cache_lock);
+	spin_unlock_irq(&drv->lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(rpmh_write_sleep_and_wake);
 
 /**
  * rpmh_rsc_cpu_pm_callback() - Check if any of the AMCs are busy.

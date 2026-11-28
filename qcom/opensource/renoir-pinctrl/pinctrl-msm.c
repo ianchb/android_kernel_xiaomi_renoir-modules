@@ -6,6 +6,9 @@
 
 #include <linux/delay.h>
 #include <linux/err.h>
+#include <linux/sizes.h>
+#include <linux/gpio/consumer.h>
+#include <linux/pinctrl/qcom-pinctrl.h>
 #include <linux/io.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -755,6 +758,39 @@ out:
 	kfree(tmp);
 	return ret;
 }
+
+bool msm_gpio_get_pin_address(unsigned int number, struct resource *res)
+{
+	struct gpio_desc *desc = gpio_to_desc(number);
+	struct platform_device *pdev;
+	const struct msm_pingroup *g;
+	struct msm_pinctrl *pctrl;
+	struct resource *tile;
+	struct gpio_chip *chip;
+	unsigned int offset;
+
+	if (!desc || !res)
+		return false;
+	chip = gpiod_to_chip(desc);
+	if (!chip || chip->get != msm_gpio_get || number < chip->base)
+		return false;
+	offset = number - chip->base;
+	if (offset >= chip->ngpio || !gpiochip_line_is_valid(chip, offset))
+		return false;
+	pctrl = gpiochip_get_data(chip);
+	g = &pctrl->soc->groups[offset];
+	pdev = to_platform_device(pctrl->dev);
+	if (pctrl->soc->tiles)
+		tile = platform_get_resource_byname(pdev, IORESOURCE_MEM, pctrl->soc->tiles[g->tile]);
+	else
+		tile = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+	if (!tile || g->ctl_reg + SZ_4K > resource_size(tile))
+		return false;
+	res->start = tile->start + g->ctl_reg;
+	res->end = res->start + SZ_4K - 1;
+	return true;
+}
+EXPORT_SYMBOL_GPL(msm_gpio_get_pin_address);
 
 static const struct gpio_chip msm_gpio_template = {
 	.direction_input  = msm_gpio_direction_input,
