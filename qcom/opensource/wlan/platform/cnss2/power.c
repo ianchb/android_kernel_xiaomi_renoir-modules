@@ -1575,7 +1575,7 @@ static int cnss_mbox_init(struct cnss_plat_data *plat_priv)
  */
 static void cnss_mbox_deinit(struct cnss_plat_data *plat_priv)
 {
-	if (!plat_priv->mbox_chan) {
+	if (plat_priv->mbox_chan) {
 		mbox_free_channel(plat_priv->mbox_chan);
 		plat_priv->mbox_chan = NULL;
 	}
@@ -1709,6 +1709,11 @@ cnss_qmp_send_msg(struct cnss_plat_data *plat_priv, char *mbox_msg)
 int cnss_aop_interface_init(struct cnss_plat_data *plat_priv)
 {
 	int ret;
+
+	/* Older Shima boards configure AOP through the TCS register resource. */
+	if (!of_find_property(plat_priv->plat_dev->dev.of_node, "mboxes", NULL) &&
+	    !of_find_property(plat_priv->plat_dev->dev.of_node, "qcom,qmp", NULL))
+		return 0;
 
 	/* First try to get mbox channel, if it fails then try qmp_get
 	 * In device tree file there should be either mboxes or qmp,
