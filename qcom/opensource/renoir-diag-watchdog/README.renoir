@@ -1,0 +1,4 @@
+The Shima diagnostic watchdog binds only when the entry record confirms that
+the watchdog was initially off and that the entry code enabled it. The bark
+and bite intervals are 45000 and 50000 ms. CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED
+lets the watchdog framework feed the inherited timer until userspace opens it.
