@@ -152,8 +152,8 @@ int qcom_icc_bcm_init(struct qcom_icc_bcm *bcm, struct device *dev)
 			bcm->name, PTR_ERR(data));
 		return PTR_ERR(data);
 	}
-	if (data_count < sizeof(*data) || !le32_to_cpu(data->unit) ||
-	    !le16_to_cpu(data->width) || data->vcd >= MAX_VCD) {
+	/* Width is a multiplier; firmware VCD IDs are not payload indices. */
+	if (data_count < sizeof(*data) || !le32_to_cpu(data->unit)) {
 		dev_err(dev, "%s command db missing or partial aux data\n",
 			bcm->name);
 		return -EINVAL;
