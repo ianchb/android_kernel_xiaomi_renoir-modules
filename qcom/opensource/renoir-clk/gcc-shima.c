@@ -19,6 +19,7 @@
 #include "clk-regmap-divider.h"
 #include "clk-regmap-mux.h"
 #include "common.h"
+#include "gdsc.h"
 #include "reset.h"
 #include "vdd-level.h"
 
@@ -3331,7 +3332,20 @@ static const struct regmap_config gcc_shima_regmap_config = {
 	.fast_io = true,
 };
 
+static struct gdsc usb30_prim_gdsc = {
+	.gdscr = 0xf004,
+	.pd = { .name = "gcc_usb30_prim_gdsc" },
+	.pwrsts = PWRSTS_OFF_ON,
+	.flags = RETAIN_FF_ENABLE,
+};
+
+static struct gdsc *gcc_shima_gdscs[] = {
+	&usb30_prim_gdsc,
+};
+
 static const struct qcom_cc_desc gcc_shima_desc = {
+	.gdscs = gcc_shima_gdscs,
+	.num_gdscs = ARRAY_SIZE(gcc_shima_gdscs),
 	.config = &gcc_shima_regmap_config,
 	.clks = gcc_shima_clocks,
 	.num_clks = ARRAY_SIZE(gcc_shima_clocks),
