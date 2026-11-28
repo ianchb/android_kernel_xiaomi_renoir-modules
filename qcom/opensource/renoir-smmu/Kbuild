@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -I$(src)/include -I$(src)/arm/arm-smmu -I$(RENOIR_VENDOR_INCLUDE)
+ccflags-y += -DCONFIG_ARM_SMMU_MODULE=1 -DCONFIG_ARM_SMMU_QCOM=1 -DCONFIG_ARM_SMMU_DISABLE_BYPASS_BY_DEFAULT=1
+ccflags-y += -DCONFIG_QCOM_IOMMU_UTIL_MODULE=1 -DCONFIG_IOMMU_IO_PGTABLE_FAST=1
+obj-m += qcom_iommu_util.o arm_smmu.o
+qcom_iommu_util-y := qcom-iommu-util.o qcom-io-pgtable-arm.o qcom-io-pgtable-alloc.o \
+                     qcom-dma-iommu-generic.o io-pgtable-fast.o dma-mapping-fast.o
+arm_smmu-y := arm/arm-smmu/arm-smmu.o arm/arm-smmu/arm-smmu-impl.o \
+              arm/arm-smmu/arm-smmu-qcom.o arm/arm-smmu/arm-smmu-qcom-pm.o \
+              arm/arm-smmu/arm-smmu-debug.o
