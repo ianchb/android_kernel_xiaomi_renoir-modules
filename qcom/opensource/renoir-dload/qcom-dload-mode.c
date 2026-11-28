@@ -30,6 +30,8 @@ struct qcom_dload {
 static char *rawdump_marker;
 module_param(rawdump_marker, charp, 0400);
 MODULE_PARM_DESC(rawdump_marker, "Marker identifying an armed Renoir rawdump boot");
+static bool armed;
+module_param(armed, bool, 0444);
 
 static int read_dload_mode_addr(phys_addr_t *addr)
 {
@@ -163,6 +165,7 @@ static int qcom_dload_probe(struct platform_device *pdev)
 		goto unregister_panic;
 
 	platform_set_drvdata(pdev, dload);
+	WRITE_ONCE(armed, true);
 	dev_info(&pdev->dev, "EMMC rawdump armed: %s, mode=0x%x\n",
 		 rawdump_marker, QCOM_DOWNLOAD_BOTHDUMP);
 	return 0;
@@ -183,6 +186,7 @@ static int qcom_dload_remove(struct platform_device *pdev)
 {
 	struct qcom_dload *dload = platform_get_drvdata(pdev);
 
+	WRITE_ONCE(armed, false);
 	atomic_notifier_chain_unregister(&panic_notifier_list, &dload->panic_nb);
 	unregister_reboot_notifier(&dload->reboot_nb);
 	if (dload->dest_addr)
