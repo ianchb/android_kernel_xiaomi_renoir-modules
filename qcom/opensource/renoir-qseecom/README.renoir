@@ -1,0 +1,18 @@
+Shima Recovery QSEECom
+=====================
+
+Source: existing SM8550 securemsm-kernel/qseecom at 92a9fde479, with its public
+QSEECom and vendor SCM headers. The QSEECom UAPI differs from the SM8350
+2c0d4b8372fd header only in comments/copyright. Native and 32-bit ioctls are
+built; no ACK headers are shadowed globally and CONFIG_QSEECOM is local to
+this external build.
+
+The firmware transport is supplied by the external SCM/QTEE module. Preserve
+QSEE's call-owner and retry semantics. The default bridge must finish probing
+before QSEECom proceeds. Three HLOS CMA heap bridges use explicit adapter DT
+phandles. The buffer bridge helper accepts only the corresponding DMA-BUF heap
+exporter instead of substituting guessed mem-buf ownership or generic ACLs.
+
+This enables the legacy QSEECom/ION allocation path used by Recovery blobs.
+It is not a replacement for the later protected-memory heaps, SMCI/MEM_BUF,
+or complete Android secure-services validation.
