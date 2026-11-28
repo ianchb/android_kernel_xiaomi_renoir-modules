@@ -11,10 +11,7 @@
 #include <soc/qcom/minidump.h>
 
 #define QCOM_DOWNLOAD_NODUMP	0x00
-#define QCOM_DOWNLOAD_FULLDUMP	0x10
 #define QCOM_DOWNLOAD_MINIDUMP	0x20
-#define QCOM_DOWNLOAD_BOTHDUMP	(QCOM_DOWNLOAD_FULLDUMP | \
-				 QCOM_DOWNLOAD_MINIDUMP)
 #define QCOM_DOWNLOAD_DEST_EMMC	2
 
 struct qcom_dload {
@@ -76,7 +73,12 @@ static int set_dump_mode(struct qcom_dload *dload, u32 mode)
 	ret = qcom_scm_io_readl(dload->mode_addr, &readback);
 	if (ret)
 		return ret;
-	return readback == mode ? 0 : -EIO;
+	if (readback != mode) {
+		pr_err("qcom-dload-mode: requested mode=0x%x, readback=0x%x\n",
+		       mode, readback);
+		return -EIO;
+	}
+	return 0;
 }
 
 static int qcom_dload_panic(struct notifier_block *nb, unsigned long event,
@@ -86,7 +88,7 @@ static int qcom_dload_panic(struct notifier_block *nb, unsigned long event,
 	int ret;
 
 	dload->in_panic = true;
-	ret = set_dump_mode(dload, QCOM_DOWNLOAD_BOTHDUMP);
+	ret = set_dump_mode(dload, QCOM_DOWNLOAD_MINIDUMP);
 	if (ret)
 		pr_emerg("qcom-dload-mode: failed to arm minidump during panic: %d\n",
 			 ret);
@@ -147,9 +149,9 @@ static int qcom_dload_probe(struct platform_device *pdev)
 		ret = -EIO;
 		goto restore_dest;
 	}
-	ret = set_dump_mode(dload, QCOM_DOWNLOAD_BOTHDUMP);
+	ret = set_dump_mode(dload, QCOM_DOWNLOAD_MINIDUMP);
 	if (ret)
-		goto restore_dest;
+		goto restore_mode;
 
 	dload->panic_nb.notifier_call = qcom_dload_panic;
 	dload->panic_nb.priority = INT_MAX;
@@ -167,7 +169,7 @@ static int qcom_dload_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, dload);
 	WRITE_ONCE(armed, true);
 	dev_info(&pdev->dev, "EMMC rawdump armed: %s, mode=0x%x\n",
-		 rawdump_marker, QCOM_DOWNLOAD_BOTHDUMP);
+		 rawdump_marker, QCOM_DOWNLOAD_MINIDUMP);
 	return 0;
 
 unregister_panic:
