@@ -44,7 +44,6 @@
 
 /* SPI GO WD0 */
 #define TRE_SPI_GO_CMD		GENMASK(4, 0)
-#define TRE_SPI_GO_CMD_DUPLEX	7
 #define TRE_SPI_GO_CS		GENMASK(10, 8)
 #define TRE_SPI_GO_FRAG		BIT(26)
 
@@ -1775,9 +1774,7 @@ static int gpi_create_spi_tre(struct gchan *chan, struct gpi_desc *desc,
 
 		tre->dword[0] = u32_encode_bits(spi->fragmentation, TRE_SPI_GO_FRAG);
 		tre->dword[0] |= u32_encode_bits(spi->cs, TRE_SPI_GO_CS);
-		tre->dword[0] |= u32_encode_bits(spi->cmd == SPI_DUPLEX ?
-						TRE_SPI_GO_CMD_DUPLEX : spi->cmd,
-						TRE_SPI_GO_CMD);
+		tre->dword[0] |= u32_encode_bits(spi->cmd, TRE_SPI_GO_CMD);
 
 		tre->dword[1] = 0;
 
@@ -1913,6 +1910,8 @@ static void gpi_issue_pending(struct dma_chan *chan)
 	}
 
 	gpi_desc->db = ch_ring->wp;
+	/* Publish complete descriptors before the relaxed MMIO doorbell. */
+	dma_wmb();
 	gpi_write_ch_db(gchan, &gchan->ch_ring, gpi_desc->db);
 	read_unlock_irqrestore(&gpii->pm_lock, pm_lock_flags);
 }
