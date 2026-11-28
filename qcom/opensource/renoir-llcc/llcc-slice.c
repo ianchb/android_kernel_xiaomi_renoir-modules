@@ -57,6 +57,7 @@
 #define BANK_OFFSET_STRIDE            0x80000
 
 static struct llcc_drv_data *drv_data = (void *) -EPROBE_DEFER;
+static int llcc_probe_status = -EPROBE_DEFER;
 
 static struct regmap_config llcc_regmap_config = {
 	.reg_bits = 32,
@@ -77,9 +78,10 @@ struct llcc_slice_desc *llcc_slice_getd(u32 uid)
 	const struct llcc_slice_config *cfg;
 	struct llcc_slice_desc *desc;
 	u32 sz, count;
+	int status = smp_load_acquire(&llcc_probe_status);
 
-	if (IS_ERR(drv_data))
-		return ERR_CAST(drv_data);
+	if (status)
+		return ERR_PTR(status);
 
 	cfg = drv_data->cfg;
 	sz = drv_data->cfg_size;
@@ -347,6 +349,7 @@ static int qcom_llcc_cfg_program(struct platform_device *pdev)
 int qcom_llcc_remove(struct platform_device *pdev)
 {
 	/* Set the global pointer to a error code to avoid referencing it */
+	smp_store_release(&llcc_probe_status, -ENODEV);
 	drv_data = ERR_PTR(-ENODEV);
 	return 0;
 }
@@ -465,10 +468,12 @@ int qcom_llcc_probe(struct platform_device *pdev,
 	if (IS_ERR(llcc_perfmon))
 		dev_err(dev, "Failed to register llcc perfmon device\n");
 
+	smp_store_release(&llcc_probe_status, 0);
 	return 0;
 
 err:
 	drv_data = ERR_PTR(-ENODEV);
+	smp_store_release(&llcc_probe_status, ret);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(qcom_llcc_probe);
