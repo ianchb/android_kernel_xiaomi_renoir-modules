@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE) -I$(RENOIR_QRTR_INCLUDE)
+ccflags-y += -DCONFIG_MHI_BUS_MODULE=1
+obj-m += qrtr-mhi.o
+qrtr-mhi-y := mhi.o
