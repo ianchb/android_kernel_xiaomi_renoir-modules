@@ -929,13 +929,27 @@ static void msm_gpio_irq_enable(struct irq_data *d)
 {
 	struct gpio_chip *gc = irq_data_get_irq_chip_data(d);
 	struct msm_pinctrl *pctrl = gpiochip_get_data(gc);
+	const struct msm_pingroup *g;
+	unsigned long flags;
+
+	/* Drop edges latched while disabled, as in the Shima 5.4 driver.
+	 * Ordinary unmask must preserve edges arriving during a threaded IRQ.
+	 */
+	if (!test_bit(d->hwirq, pctrl->skip_wake_irqs)) {
+		g = &pctrl->soc->groups[d->hwirq];
+		raw_spin_lock_irqsave(&pctrl->lock, flags);
+		msm_ack_intr_status(pctrl, g);
+		raw_spin_unlock_irqrestore(&pctrl->lock, flags);
+	}
 
 	if (pctrl->mpm_wake_ctl &&
 	    test_bit(d->hwirq, pctrl->skip_wake_irqs))
 		msm_gpio_mpm_wake_set(pctrl, d->hwirq, true);
 
-	if (d->parent_data)
+	if (d->parent_data) {
+		irq_chip_set_parent_state(d, IRQCHIP_STATE_PENDING, false);
 		irq_chip_enable_parent(d);
+	}
 
 	if (!test_bit(d->hwirq, pctrl->skip_wake_irqs))
 		msm_gpio_irq_unmask(d);
