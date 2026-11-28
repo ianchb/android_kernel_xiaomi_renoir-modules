@@ -786,7 +786,7 @@ static int spi_geni_probe(struct platform_device *pdev)
 	mas->irq = irq;
 	mas->dev = dev;
 	mas->se.dev = dev;
-	ret = renoir_geni_get_wrapper(&mas->se);
+	ret = renoir_geni_get_wrapper(&mas->se, &mas->dma.payload_dev);
 	if (ret)
 		return dev_err_probe(dev, ret, "native GENI wrapper unavailable\n");
 	mas->se.base = base;

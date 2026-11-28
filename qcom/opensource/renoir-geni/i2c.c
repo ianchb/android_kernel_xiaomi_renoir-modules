@@ -569,7 +569,7 @@ static int geni_i2c_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	gi2c->se.dev = dev;
-	ret = renoir_geni_get_wrapper(&gi2c->se);
+	ret = renoir_geni_get_wrapper(&gi2c->se, &gi2c->dma.payload_dev);
 	if (ret)
 		return dev_err_probe(dev, ret, "native GENI wrapper unavailable\n");
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);

@@ -16,7 +16,7 @@ static void renoir_geni_put_wrapper(void *data)
 	put_device(data);
 }
 
-static int renoir_geni_get_wrapper(struct geni_se *se)
+static int renoir_geni_get_wrapper(struct geni_se *se, struct device **payload_dev)
 {
 	struct device_node *node;
 	struct platform_device *wrapper;
@@ -54,6 +54,8 @@ static int renoir_geni_get_wrapper(struct geni_se *se)
 		return -EPROBE_DEFER;
 	}
 	ret = devm_add_action_or_reset(se->dev, renoir_geni_put_wrapper, &wrapper->dev);
+	if (!ret)
+		*payload_dev = &wrapper->dev;
 	return ret;
 }
 
@@ -84,6 +86,7 @@ struct renoir_geni_dma_completion {
 struct renoir_geni_dma {
 	struct dma_chan *tx;
 	struct dma_chan *rx;
+	struct device *payload_dev;
 	bool failed;
 	struct renoir_geni_dma_completion tx_done;
 	struct renoir_geni_dma_completion rx_done;
@@ -97,6 +100,9 @@ static void renoir_geni_release_dma(void *data)
 static int renoir_geni_request_dma(struct device *dev, struct renoir_geni_dma *dma)
 {
 	int ret;
+
+	if (!dma->payload_dev)
+		return -ENODEV;
 
 	dma->tx = dma_request_chan(dev, "tx");
 	if (IS_ERR(dma->tx))
@@ -118,7 +124,7 @@ static void renoir_geni_dma_done(void *data, const struct dmaengine_result *resu
 	complete(&done->done);
 }
 
-/* Both channels use the real DMA controller's IOMMU domain. */
+/* GPI fetches rings; GENI reads/writes payloads through the QUP wrapper SID. */
 static int renoir_geni_dma_xfer(struct renoir_geni_dma *dma,
 			       void *config, size_t config_size,
 			       const void *tx, void *rx, size_t len,
@@ -131,8 +137,7 @@ static int renoir_geni_dma_xfer(struct renoir_geni_dma *dma,
 	struct renoir_geni_dma_completion *tx_done = &dma->tx_done;
 	struct renoir_geni_dma_completion *rx_done = &dma->rx_done;
 	struct dma_async_tx_descriptor *desc;
-	struct device *txdev = dma->tx->device->dev;
-	struct device *rxdev = dma->rx->device->dev;
+	struct device *dev = dma->payload_dev;
 	struct scatterlist txsg, rxsg;
 	dma_addr_t tx_addr = 0, rx_addr = 0;
 	void *tx_buf = NULL, *rx_buf = NULL;
@@ -160,9 +165,9 @@ static int renoir_geni_dma_xfer(struct renoir_geni_dma *dma,
 		tx_buf = kmemdup(tx, len, GFP_KERNEL);
 		if (!tx_buf)
 			return -ENOMEM;
-		tx_addr = dma_map_single(txdev, tx_buf, len, DMA_TO_DEVICE);
+		tx_addr = dma_map_single(dev, tx_buf, len, DMA_TO_DEVICE);
 		ret = -EIO;
-		if (dma_mapping_error(txdev, tx_addr))
+		if (dma_mapping_error(dev, tx_addr))
 			goto free_buffers;
 		tx_mapped = true;
 		sg_dma_address(&txsg) = tx_addr;
@@ -173,9 +178,9 @@ static int renoir_geni_dma_xfer(struct renoir_geni_dma *dma,
 		ret = -ENOMEM;
 		if (!rx_buf)
 			goto unmap;
-		rx_addr = dma_map_single(rxdev, rx_buf, len, DMA_FROM_DEVICE);
+		rx_addr = dma_map_single(dev, rx_buf, len, DMA_FROM_DEVICE);
 		ret = -EIO;
-		if (dma_mapping_error(rxdev, rx_addr))
+		if (dma_mapping_error(dev, rx_addr))
 			goto unmap;
 		rx_mapped = true;
 		sg_dma_address(&rxsg) = rx_addr;
@@ -220,7 +225,7 @@ terminate:
 		if (err) {
 			/* Hardware may still own these buffers; never unmap live DMA. */
 			dma->failed = true;
-			dev_err(txdev, "GPI reset failed %d; buffers quarantined\n", err);
+			dev_err(dev, "GPI reset failed %d; buffers quarantined\n", err);
 			return ret;
 		}
 	}
@@ -230,9 +235,9 @@ terminate:
 	}
 unmap:
 	if (rx_mapped)
-		dma_unmap_single(rxdev, rx_addr, len, DMA_FROM_DEVICE);
+		dma_unmap_single(dev, rx_addr, len, DMA_FROM_DEVICE);
 	if (tx_mapped)
-		dma_unmap_single(txdev, tx_addr, len, DMA_TO_DEVICE);
+		dma_unmap_single(dev, tx_addr, len, DMA_TO_DEVICE);
 	if (!ret && rx)
 		memcpy(rx, rx_buf, len);
 free_buffers:
