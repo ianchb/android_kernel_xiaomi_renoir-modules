@@ -561,7 +561,7 @@ static int dsi_host_alloc_cmd_tx_buffer(struct dsi_display *display)
 
 	display->tx_cmd_buf = msm_gem_new(display->drm_dev,
 			SZ_4K,
-			MSM_BO_UNCACHED);
+			MSM_BO_WC);
 
 	if ((display->tx_cmd_buf) == NULL) {
 		DSI_ERR("Failed to allocate cmd tx buf memory\n");

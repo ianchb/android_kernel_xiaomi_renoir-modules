@@ -1968,7 +1968,7 @@ int dsi_ctrl_buffer_init(struct dsi_ctrl *dsi_ctrl)
 
 	dsi_ctrl->tx_cmd_buf = msm_gem_new(dsi_ctrl->drm_dev,
 					   SZ_4K,
-					   MSM_BO_UNCACHED);
+					   MSM_BO_WC);
 
 	if (IS_ERR(dsi_ctrl->tx_cmd_buf)) {
 		rc = PTR_ERR(dsi_ctrl->tx_cmd_buf);
