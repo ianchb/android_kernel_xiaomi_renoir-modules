@@ -181,14 +181,118 @@ struct smem_image_version {
 };
 #endif /* CONFIG_DEBUG_FS */
 
+struct socinfo_legacy_attribute {
+	struct device_attribute attribute;
+	const char *value;
+};
+
 struct qcom_socinfo {
 	struct soc_device *soc_dev;
 	struct soc_device_attribute attr;
+	struct socinfo_legacy_attribute legacy_values[4];
+	struct attribute *legacy_attrs[5];
+	struct attribute_group legacy_group;
 #ifdef CONFIG_DEBUG_FS
 	struct dentry *dbg_root;
 	struct socinfo_params info;
 #endif /* CONFIG_DEBUG_FS */
 };
+
+static const char *socinfo_legacy_platform(u32 platform)
+{
+	static const char * const names[] = {
+		[0] = "Unknown", [1] = "Surf", [2] = "FFA", [3] = "Fluid",
+		[4] = "SVLTE_FFA", [5] = "SLVTE_SURF",
+		[7] = "MDM_MTP_NO_DISPLAY", [8] = "MTP", [9] = "Liquid",
+		[10] = "Dragon", [11] = "QRD", [13] = "HRD", [14] = "DTV",
+		[21] = "RCM", [23] = "STP", [24] = "SBC", [25] = "ADP",
+		[31] = "HDK", [33] = "ATP", [34] = "IDP",
+	};
+
+	if (platform >= ARRAY_SIZE(names) || !names[platform])
+		return "Unknown";
+	return names[platform];
+}
+
+static const char *socinfo_legacy_subtype(u32 platform, u32 subtype)
+{
+	static const char * const qrd[] = {
+		[0] = "QRD", [1] = "SKUAA", [2] = "SKUF", [3] = "SKUAB",
+		[5] = "SKUG",
+	};
+	static const char * const names[] = {
+		"Unknown", "charm", "strange", "strange_2a",
+	};
+
+	if (platform == 11)
+		return subtype < ARRAY_SIZE(qrd) && qrd[subtype] ?
+			qrd[subtype] : "INVALID";
+	if (platform == 25)
+		return "ADP";
+	return subtype < ARRAY_SIZE(names) ? names[subtype] : "Invalid";
+}
+
+static bool socinfo_legacy_present(const struct socinfo *info, size_t size,
+				 unsigned int version, size_t end)
+{
+	return size >= sizeof(info->fmt) && end <= size &&
+		SOCINFO_MAJOR(le32_to_cpu(info->fmt)) == 0 &&
+		SOCINFO_MINOR(le32_to_cpu(info->fmt)) >= version;
+}
+
+static ssize_t socinfo_legacy_show(struct device *dev,
+				 struct device_attribute *attr, char *buf)
+{
+	struct socinfo_legacy_attribute *value =
+		container_of(attr, struct socinfo_legacy_attribute, attribute);
+
+	return sysfs_emit(buf, "%s\n", value->value);
+}
+
+static int socinfo_legacy_init(struct device *dev, struct qcom_socinfo *qs,
+			      const struct socinfo *info, size_t size)
+{
+	const char *names[4], *values[4];
+	unsigned int count = 0, i;
+	u32 platform = 0;
+
+	if (socinfo_legacy_present(info, size, 3, offsetofend(struct socinfo, hw_plat))) {
+		platform = le32_to_cpu(info->hw_plat);
+		names[count] = "hw_platform";
+		values[count++] = socinfo_legacy_platform(platform);
+	}
+	if (socinfo_legacy_present(info, size, 4, offsetofend(struct socinfo, plat_ver))) {
+		names[count] = "platform_version";
+		values[count++] = devm_kasprintf(dev, GFP_KERNEL, "%u",
+					       le32_to_cpu(info->plat_ver));
+	}
+	if (socinfo_legacy_present(info, size, 6,
+				  offsetofend(struct socinfo, hw_plat_subtype))) {
+		u32 subtype = le32_to_cpu(info->hw_plat_subtype);
+
+		names[count] = "platform_subtype_id";
+		values[count++] = devm_kasprintf(dev, GFP_KERNEL, "%u", subtype);
+		names[count] = "platform_subtype";
+		values[count++] = socinfo_legacy_subtype(platform, subtype);
+	}
+	for (i = 0; i < count; i++) {
+		struct socinfo_legacy_attribute *value = &qs->legacy_values[i];
+
+		if (!values[i])
+			return -ENOMEM;
+		sysfs_attr_init(&value->attribute.attr);
+		value->attribute.attr.name = names[i];
+		value->attribute.attr.mode = 0444;
+		value->attribute.show = socinfo_legacy_show;
+		value->value = values[i];
+		qs->legacy_attrs[i] = &value->attribute.attr;
+	}
+	if (count) {
+		qs->legacy_group.attrs = qs->legacy_attrs;
+		qs->attr.custom_attr_group = &qs->legacy_group;
+	}
+	return 0;
+}
 
 struct soc_id {
 	unsigned int id;
@@ -594,6 +698,7 @@ static int qcom_socinfo_probe(struct platform_device *pdev)
 	struct qcom_socinfo *qs;
 	struct socinfo *info;
 	size_t item_size;
+	int ret;
 
 	info = qcom_smem_get(QCOM_SMEM_HOST_ANY, SMEM_HW_SW_BUILD_ID,
 			      &item_size);
@@ -624,6 +729,10 @@ static int qcom_socinfo_probe(struct platform_device *pdev)
 		if (!qs->attr.serial_number)
 			return -ENOMEM;
 	}
+
+	ret = socinfo_legacy_init(&pdev->dev, qs, info, item_size);
+	if (ret)
+		return ret;
 
 	qs->soc_dev = soc_device_register(&qs->attr);
 	if (IS_ERR(qs->soc_dev))
