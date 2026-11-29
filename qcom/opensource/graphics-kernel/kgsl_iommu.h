@@ -6,8 +6,9 @@
 #ifndef __KGSL_IOMMU_H
 #define __KGSL_IOMMU_H
 
-#include <linux/adreno-smmu-priv.h>
+#include <linux/renoir-adreno-smmu-priv.h>
 #include <linux/io-pgtable.h>
+#include <linux/qcom-io-pgtable.h>
 /*
  * These defines control the address range for allocations that
  * are mapped into all pagetables.
@@ -135,7 +136,7 @@ struct kgsl_iommu_context {
 	/** ratelimit: Ratelimit state for the context */
 	struct ratelimit_state ratelimit;
 	struct iommu_domain *domain;
-	struct adreno_smmu_priv adreno_smmu;
+	struct renoir_adreno_smmu_priv adreno_smmu;
 };
 
 /*

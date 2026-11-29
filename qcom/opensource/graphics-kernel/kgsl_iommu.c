@@ -15,6 +15,7 @@
 #include <linux/seq_file.h>
 #include <linux/delay.h>
 #include <linux/qcom_scm.h>
+#include <linux/qcom_scm_renoir.h>
 #include <linux/random.h>
 #include <linux/regulator/consumer.h>
 #include <linux/version.h>
@@ -1256,7 +1257,7 @@ static u64 kgsl_iommu_get_ttbr0(struct kgsl_pagetable *pagetable)
 static void kgsl_iommu_set_ttbr0(struct kgsl_iommu_context *context,
 		struct kgsl_mmu *mmu, const struct io_pgtable_cfg *pgtbl_cfg)
 {
-	struct adreno_smmu_priv *adreno_smmu;
+	struct renoir_adreno_smmu_priv *adreno_smmu;
 
 	/* Quietly return if the context doesn't have a domain */
 	if (!context->domain)
@@ -1374,7 +1375,7 @@ static int set_smmu_lpac_aperture(struct kgsl_device *device,
 /* FIXME: better name feor this function */
 static int kgsl_iopgtbl_alloc(struct kgsl_iommu_context *ctx, struct kgsl_iommu_pt *pt)
 {
-	struct adreno_smmu_priv *adreno_smmu = dev_get_drvdata(&ctx->pdev->dev);
+	struct renoir_adreno_smmu_priv *adreno_smmu = dev_get_drvdata(&ctx->pdev->dev);
 	const struct io_pgtable_cfg *cfg = NULL;
 	void *domain = (void *)adreno_smmu->cookie;
 

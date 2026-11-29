@@ -5,7 +5,7 @@
  */
 
 #include <linux/acpi.h>
-#include <linux/adreno-smmu-priv.h>
+#include <linux/renoir-adreno-smmu-priv.h>
 #include <linux/bitfield.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
@@ -483,7 +483,7 @@ static const struct of_device_id __maybe_unused qcom_smmu_impl_of_match[];
 static int qcom_adreno_smmu_init_context(struct arm_smmu_domain *smmu_domain,
 		struct io_pgtable_cfg *pgtbl_cfg, struct device *dev)
 {
-	struct adreno_smmu_priv *priv;
+	struct renoir_adreno_smmu_priv *priv;
 	const struct device_node *np = smmu_domain->smmu->dev->of_node;
 
 	smmu_domain->cfg.flush_walk_prefer_tlbiasid = true;
@@ -511,6 +511,7 @@ static int qcom_adreno_smmu_init_context(struct arm_smmu_domain *smmu_domain,
 	priv->get_ttbr1_cfg = qcom_adreno_smmu_get_ttbr1_cfg;
 	priv->set_ttbr0_cfg = qcom_adreno_smmu_set_ttbr0_cfg;
 	priv->get_fault_info = qcom_adreno_smmu_get_fault_info;
+	priv->pgtbl_info = smmu_domain->pgtbl_info;
 
 	/*
 	 * These functions are only compatible with the data structures used by the
