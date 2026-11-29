@@ -1,0 +1,6 @@
+{
+  "repository": "android/kernel/common",
+  "commit": "dafddb0e137a34c9727071ffd3bb0af9b1ccb3c3",
+  "path": "drivers/soc/qcom/socinfo.c",
+  "sha256": "7220555300cfce2dfcf55a23cc512db7579049babef217d9893bc8059d24544e"
+}
