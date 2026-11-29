@@ -21,6 +21,9 @@ struct renoir_replay_chip {
 static LIST_HEAD(replay_chips);
 static DEFINE_RAW_SPINLOCK(replay_lock);
 static DEFINE_PER_CPU(bool, replaying_irq);
+static unsigned int installed_count;
+module_param(installed_count, uint, 0444);
+MODULE_PARM_DESC(installed_count, "Number of Shima IRQ chip adapters installed");
 
 static struct irq_data *renoir_gic_replay_data(struct irq_data *d)
 {
@@ -40,8 +43,10 @@ static bool renoir_replay_allowed(struct irq_data *d)
 	struct irq_data *p;
 	struct irq_desc *desc = irq_to_desc(d->irq);
 
+	/* GIC enforces generic resend context for ACK/EOI ordering. Our EOI
+	 * wrapper handles that pairing without clearing the core's flag. */
 	if (!desc || (desc->status_use_accessors & IRQ_NESTED_THREAD) ||
-	    irqd_is_handle_enforce_irqctx(d) || irqd_is_level_type(d) ||
+	    irqd_is_level_type(d) ||
 	    !renoir_gic_replay_data(d))
 		return false;
 	for (p = d; p; p = p->parent_data)
@@ -118,6 +123,7 @@ static int renoir_replay_install(struct irq_desc *desc)
 	c->chip.irq_retrigger = renoir_replay_retrigger;
 	c->chip.irq_eoi = renoir_replay_eoi;
 	list_add(&c->node, &replay_chips);
+	installed_count++;
 found:
 	d->chip = &c->chip;
 	raw_spin_unlock_irqrestore(&replay_lock, flags);
@@ -163,7 +169,8 @@ static int __init renoir_irq_replay_init(void)
 		if (ret)
 			pr_err("renoir IRQ replay: IRQ %u adapter allocation failed: %d\n", irq, ret);
 	}
-	pr_info("renoir IRQ replay: Shima software edge replay registered\n");
+	pr_info("renoir IRQ replay: Shima software edge replay registered, %u adapters\n",
+		installed_count);
 	return 0;
 }
 module_init(renoir_irq_replay_init);
