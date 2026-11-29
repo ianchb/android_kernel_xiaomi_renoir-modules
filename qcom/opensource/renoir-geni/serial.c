@@ -157,12 +157,6 @@ static unsigned int qcom_geni_serial_tx_empty(struct uart_port *port);
 static void qcom_geni_serial_stop_rx(struct uart_port *uport);
 static void qcom_geni_serial_handle_rx(struct uart_port *uport, bool drop);
 
-static const unsigned long root_freq[] = {7372800, 14745600, 19200000, 29491200,
-					32000000, 48000000, 51200000, 64000000,
-					80000000, 96000000, 100000000,
-					102400000, 112000000, 120000000,
-					128000000};
-
 #define to_dev_port(ptr, member) \
 		container_of(ptr, struct qcom_geni_serial_port, member)
 
@@ -1024,33 +1018,39 @@ static int qcom_geni_serial_startup(struct uart_port *uport)
 	return 0;
 }
 
-static unsigned long get_clk_cfg(unsigned long clk_freq)
+static int renoir_geni_uart_set_rate(struct qcom_geni_serial_port *port,
+		unsigned int baud, unsigned int sampling, unsigned int *divider)
 {
-	int i;
+	unsigned long desired = (unsigned long)baud * sampling;
+	unsigned long rate, actual;
+	unsigned int index, div;
+	int ret;
 
-	for (i = 0; i < ARRAY_SIZE(root_freq); i++) {
-		if (!(root_freq[i] % clk_freq))
-			return root_freq[i];
+	if (!desired)
+		return -EINVAL;
+	/* Query Shima's actual GCC/firmware DFS table, as the 5.4 driver did. */
+	ret = geni_se_clk_freq_match(&port->se, desired, &index, &rate, false);
+	if (ret)
+		return ret;
+	div = DIV_ROUND_UP(rate, desired);
+	if (!div || div > (CLK_DIV_MSK >> CLK_DIV_SHFT))
+		return -EINVAL;
+	ret = dev_pm_opp_set_rate(port->uport.dev, rate);
+	if (ret)
+		return ret;
+	actual = clk_get_rate(port->se.clk);
+	if (!actual || actual != rate) {
+		if (port->clk_rate)
+			dev_pm_opp_set_rate(port->uport.dev, port->clk_rate);
+		return -EIO;
 	}
+	port->uport.uartclk = actual;
+	port->clk_rate = actual;
+	port->baud = actual / (div * sampling);
+	*divider = div;
+	dev_info(port->uport.dev, "UART baud %u requested %u source %lu divider %u sampling %u\n",
+		 port->baud, baud, actual, div, sampling);
 	return 0;
-}
-
-static unsigned long get_clk_div_rate(unsigned int baud,
-			unsigned int sampling_rate, unsigned int *clk_div)
-{
-	unsigned long ser_clk;
-	unsigned long desired_clk;
-
-	desired_clk = baud * sampling_rate;
-	ser_clk = get_clk_cfg(desired_clk);
-	if (!ser_clk) {
-		pr_err("%s: Can't find matching DFS entry for baud %d\n",
-								__func__, baud);
-		return ser_clk;
-	}
-
-	*clk_div = ser_clk / desired_clk;
-	return ser_clk;
 }
 
 static void qcom_geni_serial_set_termios(struct uart_port *uport,
@@ -1066,14 +1066,13 @@ static void qcom_geni_serial_set_termios(struct uart_port *uport,
 	unsigned int clk_div;
 	u32 ser_clk_cfg;
 	struct qcom_geni_serial_port *port = to_dev_port(uport, uport);
-	unsigned long clk_rate;
 	u32 ver, sampling_rate;
 	unsigned int avg_bw_core;
+	int ret;
 
 	qcom_geni_serial_stop_rx(uport);
 	/* baud rate */
 	baud = uart_get_baud_rate(uport, termios, old, 300, 4000000);
-	port->baud = baud;
 
 	sampling_rate = UART_OVERSAMPLING;
 	/* Sampling rate is halved for IP versions >= 2.5 */
@@ -1081,13 +1080,15 @@ static void qcom_geni_serial_set_termios(struct uart_port *uport,
 	if (ver >= QUP_SE_VERSION_2_5)
 		sampling_rate /= 2;
 
-	clk_rate = get_clk_div_rate(baud, sampling_rate, &clk_div);
-	if (!clk_rate)
+	ret = renoir_geni_uart_set_rate(port, baud, sampling_rate, &clk_div);
+	if (ret) {
+		dev_err(uport->dev, "UART baud %u clock setup failed: %d\n", baud, ret);
+		if (old)
+			tty_termios_copy_hw(termios, old);
 		goto out_restart_rx;
-
-	uport->uartclk = clk_rate;
-	port->clk_rate = clk_rate;
-	dev_pm_opp_set_rate(uport->dev, clk_rate);
+	}
+	baud = port->baud;
+	tty_termios_encode_baud_rate(termios, baud, baud);
 	ser_clk_cfg = SER_CLK_EN;
 	ser_clk_cfg |= clk_div << CLK_DIV_SHFT;
 
