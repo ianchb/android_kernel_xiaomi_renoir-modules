@@ -27,6 +27,7 @@ enum ion_heap_type {
 	ION_HEAP_TYPE_DMA = 2,
 	/* reserved range for future standard heap types */
 	ION_HEAP_TYPE_CUSTOM = 16,
+	ION_HEAP_TYPE_MSM_SYSTEM = 21,
 	ION_HEAP_TYPE_MAX = 31,
 };
 

@@ -5,13 +5,16 @@ The exporter uses the certified ACK DMA-BUF heap and DMA APIs. Its attachment,
 mmap, vmap and CPU-access structure is based on dafddb0e137a's CMA heap. Legacy
 ION ioctl definitions are from SM8350 2c0d4b8372fd. The three HLOS-accessible
 reserved CMA regions retain their original DT ownership and physical bounds:
-19 qseecom-ta, 26 user-contig, 27 qseecom. Cached and uncached allocations use
+query IDs 1 qseecom-ta, 6 user-contig, 7 qseecom (DT reg stores their masks).
+Cached and uncached allocations use
 separate named heaps. The legacy /dev/ion dispatcher also forwards heap 25 to
-the system/system-uncached providers. QSEECom pre-registers the entire three
+the system/system-uncached providers. Generic system ID 0 remains available;
+query reports type 0 for ID 0 and MSM_SYSTEM type 21 for ID 25, matching 5.4.
+QSEECom pre-registers the entire three
 regions with the external QTEE provider; imported buffers are accepted only
 when they belong to this exporter and its registered region.
 
-Protected ION heaps 9, 10 and 14, audio heap 5, and combined heap masks are not
+Protected ION heaps, audio heap 5, and combined heap masks are not
 implemented. They must not silently fall back to HLOS system memory. Android
 multimedia/secure-memory migration is separate from this Recovery subset.
 

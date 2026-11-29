@@ -451,7 +451,7 @@ static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
         void __user *ptr = (void __user *)arg;
         struct ion_allocation_data data;
         struct ion_heap_query query;
-        struct ion_heap_data info[ARRAY_SIZE(heap_names) + 1] = {};
+        struct ion_heap_data info[ARRAY_SIZE(heap_names) + 2] = {};
         struct dma_heap *heap;
         struct dma_buf *dmabuf;
         const char *name = NULL;
@@ -476,6 +476,10 @@ static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
                 strscpy(info[i].name, "system", sizeof(info[i].name));
                 info[i].heap_id = 0;
                 info[i].type = ION_HEAP_TYPE_SYSTEM;
+                i++;
+                strscpy(info[i].name, "system", sizeof(info[i].name));
+                info[i].heap_id = 25;
+                info[i].type = ION_HEAP_TYPE_MSM_SYSTEM;
                 if (query.heaps && copy_to_user(u64_to_user_ptr(query.heaps), info,
                     min_t(size_t, query.cnt, ARRAY_SIZE(info)) * sizeof(info[0])))
                         return -EFAULT;
@@ -495,7 +499,7 @@ static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
                                  data.flags & ION_FLAG_CACHED ? "" : "-uncached");
                         name = cached_name;
                 }
-        if (data.heap_id_mask == ION_HEAP_SYSTEM)
+        if (data.heap_id_mask == ION_HEAP_SYSTEM || data.heap_id_mask == BIT(25))
                 name = data.flags & ION_FLAG_CACHED ? "system" : "system-uncached";
         if (!name)
                 return -EOPNOTSUPP;
