@@ -27,6 +27,9 @@ enum ion_heap_type {
 	ION_HEAP_TYPE_DMA = 2,
 	/* reserved range for future standard heap types */
 	ION_HEAP_TYPE_CUSTOM = 16,
+	ION_HEAP_TYPE_SYSTEM_SECURE = 17,
+	ION_HEAP_TYPE_HYP_CMA = 18,
+	ION_HEAP_TYPE_SECURE_CARVEOUT = 20,
 	ION_HEAP_TYPE_MSM_SYSTEM = 21,
 	ION_HEAP_TYPE_MAX = 31,
 };
@@ -64,6 +67,10 @@ enum ion_heap_id {
  * when the buffer is mapped for dma
  */
 #define ION_FLAG_CACHED		1
+#define ION_FLAGS_CP_MASK 0x6ffe8000U
+#define ION_FLAG_SECURE (1U << 31)
+#define ION_FLAG_POOL_FORCE_ALLOC (1U << 16)
+#define ION_FLAG_ALLOW_NON_CONTIG (1U << 28)
 
 /**
  * DOC: Ion Userspace API

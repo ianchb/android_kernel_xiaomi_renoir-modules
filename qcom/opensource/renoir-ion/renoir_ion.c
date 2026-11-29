@@ -18,6 +18,7 @@
 #include <linux/compat.h>
 #include <linux/uaccess.h>
 #include <linux/qtee_shmbridge.h>
+#include <linux/renoir_secure_heap.h>
 #include "ion-uapi.h"
 #include <linux/dma-buf.h>
 #include <linux/dma-heap.h>
@@ -42,6 +43,7 @@ struct cma_heap {
         bool uncached;
         unsigned int id;
         const char *name;
+	bool ready;
 };
 
 struct cma_heap_buffer {
@@ -322,7 +324,7 @@ static struct dma_buf *cma_heap_allocate(struct dma_heap *heap,
 	int ret = -ENOMEM;
 	pgoff_t pg;
 
-	if (!smp_load_acquire(&heaps_ready))
+	if (!smp_load_acquire(&heaps_ready) || !cma_heap->ready)
 		return ERR_PTR(-EAGAIN);
 
 	buffer = kzalloc(sizeof(*buffer), GFP_KERNEL);
@@ -427,9 +429,94 @@ static const struct { unsigned int id; const char *legacy_name; const char *name
         {1, "qsecom_ta", "qseecom-ta", "qseecom-ta-uncached"},
         {6, "user_contig", "user-contig", "user-contig-uncached"},
         {7, "qsecom", "qseecom", "qseecom-uncached"},
+        {5, "audio_ml", "audio-ml", "audio-ml-uncached"},
 };
 static struct cma_heap heaps[ARRAY_SIZE(heap_names) * 2];
 static struct platform_device *heap_devices[ARRAY_SIZE(heap_names)];
+
+static bool ion_cma_ready(unsigned int index)
+{
+	return heaps[index * 2].ready && heaps[index * 2 + 1].ready;
+}
+
+static int ion_query_heap_data(struct ion_heap_data *info)
+{
+	unsigned int id, i, count = 0;
+
+	/* The 5.4 priority list exposes higher heap IDs first. */
+	for (id = 26; id-- > 0;) {
+		if (id == 25 || id == 0) {
+			strscpy(info[count].name, "system", sizeof(info[count].name));
+			info[count].heap_id = id;
+			info[count++].type = id ? ION_HEAP_TYPE_MSM_SYSTEM : ION_HEAP_TYPE_SYSTEM;
+			continue;
+		}
+		if ((id == 10 || id == 11 || id == 15) && renoir_secure_heap_ready(id)) {
+			strscpy(info[count].name, id == 10 ? "system_secure" :
+				id == 11 ? "secure_display" : "secure_carveout",
+				sizeof(info[count].name));
+			info[count].heap_id = id;
+			info[count++].type = id == 10 ? ION_HEAP_TYPE_SYSTEM_SECURE :
+				id == 11 ? ION_HEAP_TYPE_HYP_CMA : ION_HEAP_TYPE_SECURE_CARVEOUT;
+			continue;
+		}
+		for (i = 0; i < ARRAY_SIZE(heap_names); i++) {
+			if (id != heap_names[i].id || !ion_cma_ready(i))
+				continue;
+			strscpy(info[count].name, heap_names[i].legacy_name,
+				 sizeof(info[count].name));
+			info[count].heap_id = id;
+			info[count++].type = ION_HEAP_TYPE_DMA;
+		}
+	}
+	return count;
+}
+
+static struct dma_buf *ion_alloc_legacy(struct ion_allocation_data *data)
+{
+	struct dma_heap *heap;
+	struct dma_buf *dmabuf = ERR_PTR(-ENODEV);
+	unsigned int id, i;
+	const char *name;
+	char cached_name[64];
+
+	for (id = 32; id-- > 0;) {
+		if (!(data->heap_id_mask & BIT(id)))
+			continue;
+		if (id == 10 || id == 11 || id == 15) {
+			dmabuf = renoir_secure_alloc(id, data->len, data->flags);
+			if (!IS_ERR(dmabuf))
+				return dmabuf;
+			continue;
+		}
+		/* A protected request must never fall back to an HLOS exporter. */
+		if (data->flags & (ION_FLAGS_CP_MASK | ION_FLAG_SECURE))
+			continue;
+		name = NULL;
+		if (id == 0 || id == 25)
+			name = data->flags & ION_FLAG_CACHED ? "system" : "system-uncached";
+		for (i = 0; i < ARRAY_SIZE(heap_names); i++) {
+			if (id != heap_names[i].id || !ion_cma_ready(i))
+				continue;
+			snprintf(cached_name, sizeof(cached_name), "%s%s", heap_names[i].name,
+				 data->flags & ION_FLAG_CACHED ? "" : "-uncached");
+			name = cached_name;
+		}
+		if (!name)
+			continue;
+		heap = dma_heap_find(name);
+		if (!heap) {
+			dmabuf = ERR_PTR(-ENODEV);
+			continue;
+		}
+		dmabuf = dma_heap_buffer_alloc(heap, data->len, O_RDWR | O_CLOEXEC,
+			(id == 0 || id == 25) ? data->flags & ION_FLAG_POOL_FORCE_ALLOC : 0);
+		dma_heap_put(heap);
+		if (!IS_ERR(dmabuf))
+			return dmabuf;
+	}
+	return dmabuf;
+}
 
 int renoir_ion_ensure_bridge(struct dma_buf *dmabuf)
 {
@@ -451,12 +538,9 @@ static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
         void __user *ptr = (void __user *)arg;
         struct ion_allocation_data data;
         struct ion_heap_query query;
-        struct ion_heap_data info[ARRAY_SIZE(heap_names) + 2] = {};
-        struct dma_heap *heap;
+        struct ion_heap_data info[ARRAY_SIZE(heap_names) + 5] = {};
         struct dma_buf *dmabuf;
-        const char *name = NULL;
-        char cached_name[64];
-        int fd, i;
+        int fd, count;
 
         if (cmd == ION_IOC_ABI_VERSION) {
                 __u32 version = 2;
@@ -468,22 +552,16 @@ static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
                         return -EFAULT;
                 if (query.reserved0 || query.reserved1 || query.reserved2)
                         return -EINVAL;
-                for (i = 0; i < ARRAY_SIZE(heap_names); i++) {
-                        strscpy(info[i].name, heap_names[i].legacy_name, sizeof(info[i].name));
-                        info[i].type = ION_HEAP_TYPE_DMA;
-                        info[i].heap_id = heap_names[i].id;
+                count = ion_query_heap_data(info);
+                if (query.heaps) {
+                        if (!query.cnt)
+                                return -EINVAL;
+                        count = min_t(size_t, query.cnt, count);
+                        if (copy_to_user(u64_to_user_ptr(query.heaps), info,
+                                         count * sizeof(info[0])))
+                                return -EFAULT;
                 }
-                strscpy(info[i].name, "system", sizeof(info[i].name));
-                info[i].heap_id = 0;
-                info[i].type = ION_HEAP_TYPE_SYSTEM;
-                i++;
-                strscpy(info[i].name, "system", sizeof(info[i].name));
-                info[i].heap_id = 25;
-                info[i].type = ION_HEAP_TYPE_MSM_SYSTEM;
-                if (query.heaps && copy_to_user(u64_to_user_ptr(query.heaps), info,
-                    min_t(size_t, query.cnt, ARRAY_SIZE(info)) * sizeof(info[0])))
-                        return -EFAULT;
-                query.cnt = ARRAY_SIZE(info);
+                query.cnt = count;
                 return copy_to_user(ptr, &query, sizeof(query)) ? -EFAULT : 0;
         }
         if (cmd != ION_IOC_ALLOC)
@@ -491,28 +569,13 @@ static long ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
         if (copy_from_user(&data, ptr, sizeof(data)))
                 return -EFAULT;
         if (!data.len || data.len > ULONG_MAX - PAGE_SIZE || data.unused ||
-            (data.flags & ~ION_FLAG_CACHED) || !is_power_of_2(data.heap_id_mask))
+            (data.flags & ~(ION_FLAG_CACHED | ION_FLAGS_CP_MASK | ION_FLAG_SECURE |
+                           ION_FLAG_POOL_FORCE_ALLOC | ION_FLAG_ALLOW_NON_CONTIG)))
                 return -EINVAL;
-        for (i = 0; i < ARRAY_SIZE(heap_names); i++)
-                if (data.heap_id_mask == BIT(heap_names[i].id)) {
-                        snprintf(cached_name, sizeof(cached_name), "%s%s", heap_names[i].name,
-                                 data.flags & ION_FLAG_CACHED ? "" : "-uncached");
-                        name = cached_name;
-                }
-        if (data.heap_id_mask == ION_HEAP_SYSTEM || data.heap_id_mask == BIT(25))
-                name = data.flags & ION_FLAG_CACHED ? "system" : "system-uncached";
-        if (!name)
-                return -EOPNOTSUPP;
-        heap = dma_heap_find(name);
-        if (!heap)
-                return -ENODEV;
         fd = get_unused_fd_flags(O_CLOEXEC);
-        if (fd < 0) {
-                dma_heap_put(heap);
+        if (fd < 0)
                 return fd;
-        }
-        dmabuf = dma_heap_buffer_alloc(heap, data.len, O_RDWR | O_CLOEXEC, 0);
-        dma_heap_put(heap);
+        dmabuf = ion_alloc_legacy(&data);
         if (IS_ERR(dmabuf)) {
                 put_unused_fd(fd);
                 return PTR_ERR(dmabuf);
@@ -533,14 +596,52 @@ static struct miscdevice ion_device = {
         .minor = MISC_DYNAMIC_MINOR, .name = "ion", .fops = &ion_fops,
 };
 
+static int ion_prepare_cma(struct platform_device *pdev, struct device_node *child,
+			   unsigned int i)
+{
+	struct device_node *mem;
+	struct reserved_mem *region;
+	struct platform_device *device;
+	unsigned int variant;
+	int ret;
+
+	if (heap_devices[i])
+		return 0;
+	mem = of_parse_phandle(child, "memory-region", 0);
+	region = mem ? of_reserved_mem_lookup(mem) : NULL;
+	of_node_put(mem);
+	if (!region || !region->size)
+		return -EINVAL;
+	device = of_platform_device_create(child, NULL, &pdev->dev);
+	if (!device)
+		return -ENOMEM;
+	ret = dma_set_mask_and_coherent(&device->dev, DMA_BIT_MASK(32));
+	if (!ret)
+		ret = of_reserved_mem_device_init_by_idx(&device->dev, child, 0);
+	if (ret) {
+		platform_device_unregister(device);
+		return ret;
+	}
+	heap_devices[i] = device;
+	for (variant = 0; variant < 2; variant++) {
+		struct cma_heap *heap = &heaps[i * 2 + variant];
+
+		heap->dev = &device->dev;
+		heap->base = region->base;
+		heap->size = region->size;
+		heap->id = heap_names[i].id;
+		heap->uncached = variant;
+		heap->name = variant ? heap_names[i].uncached_name : heap_names[i].name;
+	}
+	return 0;
+}
+
 static int renoir_ion_probe(struct platform_device *pdev)
 {
-	struct device_node *child, *mem;
-	struct platform_device *device;
-	struct reserved_mem *region;
+	struct device_node *child;
 	struct dma_heap_export_info info = {};
 	u32 id;
-	unsigned int found = 0, i, variant;
+	unsigned int found = 0, i;
 	bool published = false;
 	int ret;
 
@@ -569,47 +670,22 @@ static int renoir_ion_probe(struct platform_device *pdev)
 			goto put_node;
 		}
 		found |= BIT(i);
-		if (heap_devices[i])
-			continue;
-		mem = of_parse_phandle(child, "memory-region", 0);
-		region = mem ? of_reserved_mem_lookup(mem) : NULL;
-		of_node_put(mem);
-		if (!region || !region->size) {
-			ret = -EINVAL;
-			goto put_node;
-		}
-		device = of_platform_device_create(child, NULL, &pdev->dev);
-		if (!device) {
-			ret = -ENOMEM;
-			goto put_node;
-		}
-		ret = dma_set_mask_and_coherent(&device->dev, DMA_BIT_MASK(32));
-		if (!ret)
-			ret = of_reserved_mem_device_init_by_idx(&device->dev, child, 0);
+		ret = ion_prepare_cma(pdev, child, i);
 		if (ret) {
-			platform_device_unregister(device);
-			goto put_node;
-		}
-		heap_devices[i] = device;
-		for (variant = 0; variant < 2; variant++) {
-			struct cma_heap *heap = &heaps[i * 2 + variant];
-
-			heap->dev = &device->dev;
-			heap->base = region->base;
-			heap->size = region->size;
-			heap->id = id;
-			heap->uncached = variant;
-			heap->name = variant ? heap_names[i].uncached_name : heap_names[i].name;
+			if (heap_names[i].id != 5)
+				goto put_node;
+			dev_warn(&pdev->dev, "optional audio heap unavailable: %d\n", ret);
 		}
 	}
-	if (found != BIT(ARRAY_SIZE(heap_names)) - 1) {
+	/* QSEECom's three existing CMA providers remain the mandatory set. */
+	if ((found & 7) != 7) {
 		ret = -ENODEV;
 		goto fail;
 	}
 	for (i = 0; i < ARRAY_SIZE(heaps); i++) {
 		struct dma_heap *heap;
 
-		if (heaps[i].heap)
+		if (!heaps[i].dev || heaps[i].heap)
 			continue;
 		info.name = heaps[i].name;
 		info.ops = &cma_heap_ops;
@@ -618,16 +694,24 @@ static int renoir_ion_probe(struct platform_device *pdev)
 		if (IS_ERR(heap)) {
 			ret = PTR_ERR(heap);
 			dev_err(&pdev->dev, "heap %s unavailable: %d\n", info.name, ret);
+			if (heaps[i].id == 5)
+				continue;
 			goto fail;
 		}
 		heaps[i].heap = heap;
 		published = true;
 	}
+	for (i = 0; i < ARRAY_SIZE(heap_names); i++) {
+		bool ready = heaps[i * 2].heap && heaps[i * 2 + 1].heap;
+
+		heaps[i * 2].ready = ready;
+		heaps[i * 2 + 1].ready = ready;
+	}
 	ret = misc_register(&ion_device);
 	if (ret)
 		goto fail;
 	smp_store_release(&heaps_ready, true);
-	dev_info(&pdev->dev, "six DMA-BUF heaps and legacy allocation dispatch ready\n");
+	dev_info(&pdev->dev, "DMA-BUF CMA heaps and legacy allocation dispatch ready\n");
 	return 0;
 put_node:
 	of_node_put(child);

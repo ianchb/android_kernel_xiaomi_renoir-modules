@@ -1,2 +1,4 @@
 ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
 obj-m += renoir_ion.o
+obj-m += renoir_secure_heap.o
+renoir_secure_heap-y := secure_heap.o

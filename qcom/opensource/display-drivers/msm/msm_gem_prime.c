@@ -25,6 +25,7 @@
 
 #include <linux/qcom-dma-mapping.h>
 #include <linux/dma-buf.h>
+#include <linux/renoir_secure_heap.h>
 #include <linux/version.h>
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
 #include <linux/ion.h>
@@ -105,6 +106,7 @@ struct drm_gem_object *msm_gem_prime_import(struct drm_device *dev,
 	struct msm_kms *kms;
 	int ret;
 	bool lazy_unmap = true;
+	int buffer_domain;
 	u32 domain;
 
 	if (!dma_buf || !dev->dev_private)
@@ -130,6 +132,9 @@ struct drm_gem_object *msm_gem_prime_import(struct drm_device *dev,
 		return ERR_PTR(-EINVAL);
 	}
 
+	buffer_domain = renoir_buffer_display_domain(dma_buf);
+	if (buffer_domain < 0)
+		return ERR_PTR(buffer_domain);
 	get_dma_buf(dma_buf);
 
 	if (!kms || !kms->funcs->get_address_space_device) {
@@ -144,11 +149,13 @@ struct drm_gem_object *msm_gem_prime_import(struct drm_device *dev,
 	 * - avoid using lazying unmap feature as it doesn't add
 	 * any value without nested translations
 	 */
-	if (!iommu_present(&platform_bus_type)) {
+	if (!iommu_present(&platform_bus_type) ||
+	    buffer_domain == RENOIR_BUFFER_SECURE_PHYS) {
 		attach_dev = dev->dev;
 		lazy_unmap = false;
 	} else {
-		domain = MSM_SMMU_DOMAIN_UNSECURE;
+		domain = buffer_domain == RENOIR_BUFFER_SECURE_PIXEL ?
+			MSM_SMMU_DOMAIN_SECURE : MSM_SMMU_DOMAIN_UNSECURE;
 		attach_dev = kms->funcs->get_address_space_device(kms, domain);
 	}
 
@@ -167,7 +174,8 @@ struct drm_gem_object *msm_gem_prime_import(struct drm_device *dev,
 	attach = dma_buf_attach(dma_buf, attach_dev);
 	if (IS_ERR(attach)) {
 		DRM_ERROR("dma_buf_attach failure, err=%ld\n", PTR_ERR(attach));
-		return ERR_CAST(attach);
+		ret = PTR_ERR(attach);
+		goto fail_put;
 	}
 
 	/*

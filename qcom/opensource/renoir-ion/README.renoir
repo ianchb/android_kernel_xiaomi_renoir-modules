@@ -1,31 +1,43 @@
-Shima Recovery allocation compatibility
-======================================
+Shima allocation compatibility
+==============================
 
-The exporter uses the certified ACK DMA-BUF heap and DMA APIs. Its attachment,
-mmap, vmap and CPU-access structure is based on dafddb0e137a's CMA heap. Legacy
-ION ioctl definitions are from SM8350 2c0d4b8372fd. The three HLOS-accessible
-reserved CMA regions retain their original DT ownership and physical bounds:
-query IDs 1 qseecom-ta, 6 user-contig, 7 qseecom (DT reg stores their masks).
-Cached and uncached allocations use
-separate named heaps. The legacy /dev/ion dispatcher also forwards heap 25 to
-the system/system-uncached providers. Generic system ID 0 remains available;
-query reports type 0 for ID 0 and MSM_SYSTEM type 21 for ID 25, matching 5.4.
-QSEECom pre-registers the entire three
-regions with the external QTEE provider; imported buffers are accepted only
-when they belong to this exporter and its registered region.
+The resident /dev/ion ABI dispatcher exports DMA-BUFs using the fixed certified
+GKI's DMA/DMA-BUF APIs and external SCM. No core source/config/KMI additions.
+The normal CMA exporter derives from ACK dafddb0e137a; legacy UAPI and VMIDs
+come from SM8350 2c0d4b8372fd. Actual ABI version remains 2.
 
-Protected ION heaps, audio heap 5, and combined heap masks are not
-implemented. They must not silently fall back to HLOS system memory. Android
-multimedia/secure-memory migration is separate from this Recovery subset.
+Heap IDs are decoded from DT reg masks, not node suffixes:
+  0/25: generic/MSM system, types 0/21, named cached/uncached system heaps;
+  1/6/7: original QSEECom TA/user-contig/QSEECom CMA, type 2;
+  5: optional AUDIO_ML CMA, type 2;
+  10: SYSTEM_SECURE, type 17, explicit CP owner and freshly allocated pages;
+  11: HYP_CMA, type 18, original secure-display CMA with explicit CP owners;
+  15: SECURE_CARVEOUT, type 20, original static CDSP region/token/owner.
 
-The provider is resident because ACK heap file descriptors do not pin the
-exporter or participate in safe heap removal. Resources are prepared before
-publication. If publishing a heap or the legacy node fails, already published
-objects retain their backing storage, allocation stays disabled, and deferred
-probe can complete the missing registrations. An incomplete heap set is never
-reported as ready. A copy_to_user failure releases both the uninstalled DMA-BUF
-and reserved fd; fd_install only follows a successful copyout.
+Query lists only ready providers, in descending priority. A supplied query
+buffer reports the number copied and cannot have zero capacity. Allocation
+tries selected heaps in descending order. Protected flags never fall back to
+an HLOS exporter. The system provider accepts FORCE_ALLOC through the internal
+DMA-heap allocation call; standard DMA-heap userspace flags remain unchanged.
+No speculative prefetch/drain ioctls are added: actual 5.4 returned ENOTTY.
 
-No ACK source, GKI configuration, private core structures or KMI exports are
-changed. Firmware bridge registration grants the same HLOS/TZ permissions as
-the original driver; it does not assign protected memory to HLOS.
+Normal CMA cached/uncached allocations use separate named heaps and remain
+within their reserved regions. Optional audio readiness cannot disable the
+working mandatory QSEECom set. Published heaps stay resident across deferred
+probe; failed copies release the uninstalled DMA-BUF and reserved FD.
+
+Protected allocations use exporter-owned VMID metadata. SCM assignment occurs
+only after clearing/flushing HLOS pages; release reclaims ownership before
+returning pages. Uncertain assignment/reclaim failures quarantine the entire
+allocation. The static CDSP region is cleared and assigned once as in 5.4;
+free returns its slices to that secure pool, without handing them to HLOS.
+Protected CPU access/mmap/vmap are denied. Trusted-VM and explicit HLOS-shared
+requests return EOPNOTSUPP until their RM/CPU permission paths are implemented.
+These are direct DMA-BUF exporters reached through ION/vendor API, not new
+userspace secure DMA-heap names with invented flag semantics.
+
+KGSL validates CP_PIXEL ownership against requested secure/nonsecure import.
+Display uses secure S1 for CP_PIXEL and the original S2-only route for secure
+display/camera preview. Ordinary buffers retain the unsecure route. Named heaps,
+successful ioctls and host tests alone do not prove secure GPU/display DMA or
+Widevine functionality; those require the user's subsequent device testing.

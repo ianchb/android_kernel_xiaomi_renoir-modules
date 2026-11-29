@@ -10,6 +10,7 @@
 #include <linux/debugfs.h>
 #include <linux/delay.h>
 #include <linux/dma-buf.h>
+#include <linux/renoir_secure_heap.h>
 #include <linux/dma-map-ops.h>
 #include <linux/fdtable.h>
 #include <linux/io.h>
@@ -3245,8 +3246,7 @@ static int verify_secure_access(struct kgsl_device *device,
 
 	return 0;
 #else
-	/* Protected imports require the allocator's VM permission provider. */
-	return secure ? -EOPNOTSUPP : 0;
+	return renoir_buffer_secure_access(dmabuf, secure, VMID_CP_PIXEL);
 #endif
 }
 
