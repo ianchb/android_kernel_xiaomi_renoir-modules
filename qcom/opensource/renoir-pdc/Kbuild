@@ -1,1 +1,2 @@
+obj-m += renoir_irq_replay.o
 obj-m += qcom-pdc.o
