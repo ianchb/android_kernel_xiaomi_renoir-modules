@@ -18,6 +18,29 @@
 #include <linux/remoteproc/qcom_shima_pas_resources.h>
 #include <linux/remoteproc/qcom_shima_pas_scm.h>
 
+struct shima_pas_data {
+	const char *name;
+	const char *ssr_name;
+	u32 pas_id;
+	u32 smem_id;
+	u32 minidump_id;
+	u32 ssctl_id;
+};
+
+static const struct shima_pas_data shima_adsp = {
+	.name = "adsp", .ssr_name = "lpass",
+	.pas_id = 1, .smem_id = 423, .minidump_id = 5, .ssctl_id = 20,
+};
+
+static const struct shima_pas_data shima_modem = {
+	.name = "modem", .ssr_name = "modem",
+	.pas_id = 4, .smem_id = 421, .minidump_id = 3, .ssctl_id = 18,
+};
+
+static const struct shima_pas_data shima_cdsp = {
+	.name = "cdsp", .ssr_name = "cdsp",
+	.pas_id = 18, .smem_id = 601, .minidump_id = 7, .ssctl_id = 23,
+};
 
 struct shima_pas {
 	struct device *dev;
@@ -82,7 +105,7 @@ static int shima_pas_load(struct rproc *rproc, const struct firmware *fw)
 	}
 	if (ret)
 		goto release_resources;
-	qcom_pil_info_store("adsp", pas->mem_phys, pas->mem_size);
+	qcom_pil_info_store(rproc->name, pas->mem_phys, pas->mem_size);
 	return 0;
 
 release_resources:
@@ -121,7 +144,7 @@ static int shima_pas_start(struct rproc *rproc)
 	ret = qcom_q6v5_wait_for_start(&pas->q6v5, msecs_to_jiffies(5000));
 	if (!ret)
 		return 0;
-	dev_err(pas->dev, "ADSP start timed out: %d\n", ret);
+	dev_err(pas->dev, "%s start timed out: %d\n", rproc->name, ret);
 
 shutdown_pas:
 	err = qcom_scm_pas_shutdown(pas->pas_id);
@@ -142,7 +165,7 @@ static int shima_pas_stop(struct rproc *rproc)
 
 	ret = qcom_q6v5_request_stop(&pas->q6v5, pas->sysmon);
 	if (ret)
-		dev_warn(pas->dev, "ADSP stop acknowledgement: %d\n", ret);
+		dev_warn(pas->dev, "%s stop acknowledgement: %d\n", rproc->name, ret);
 	ret = qcom_scm_pas_shutdown(pas->pas_id);
 	qcom_q6v5_unprepare(&pas->q6v5);
 	err = shima_pas_release_resources(pas);
@@ -199,6 +222,7 @@ static void shima_pas_free(void *data)
 static int shima_pas_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
+	const struct shima_pas_data *data = of_device_get_match_data(dev);
 	struct device_node *memory;
 	struct shima_pas *pas;
 	struct resource res;
@@ -208,12 +232,14 @@ static int shima_pas_probe(struct platform_device *pdev)
 	u32 pas_id, smem_id, minidump_id, ssctl_id;
 	int ret;
 
+	if (!data)
+		return -EINVAL;
 	if (!qcom_scm_is_available())
 		return -EPROBE_DEFER;
 	ret = of_property_read_string(dev->of_node, "qcom,firmware-name", &name);
 	if (ret)
 		return ret;
-	if (strcmp(name, "adsp"))
+	if (strcmp(name, data->name))
 		return -EINVAL;
 	ret = of_property_read_u32(dev->of_node, "qcom,pas-id", &pas_id);
 	if (ret)
@@ -227,22 +253,24 @@ static int shima_pas_probe(struct platform_device *pdev)
 	ret = of_property_read_u32(dev->of_node, "qcom,ssctl-instance-id", &ssctl_id);
 	if (ret)
 		return ret;
-	if (pas_id != 1 || smem_id != 423 ||
-	    minidump_id != 5 || ssctl_id != 20)
+	if (pas_id != data->pas_id || smem_id != data->smem_id ||
+	    minidump_id != data->minidump_id || ssctl_id != data->ssctl_id)
 		return -EINVAL;
 
 	firmware = devm_kasprintf(dev, GFP_KERNEL, "%s.mdt", name);
 	if (!firmware)
 		return -ENOMEM;
-	rproc = rproc_alloc(dev, "adsp", &shima_pas_ops, firmware, sizeof(*pas));
+	rproc = rproc_alloc(dev, name, &shima_pas_ops, firmware, sizeof(*pas));
 	if (!rproc)
 		return -ENOMEM;
 	ret = devm_add_action_or_reset(dev, shima_pas_free, rproc);
 	if (ret)
 		return ret;
-	/* The audio loader selects adsp/adsp2 from the board fuse first. */
+	/* Consumers boot only after firmware mounts; ADSP also selects its fuse variant. */
 	rproc->auto_boot = false;
-	rproc_coredump_set_elf_info(rproc, ELFCLASS32, EM_NONE);
+	rproc_coredump_set_elf_info(rproc,
+		of_property_read_bool(dev->of_node, "qcom,minidump-as-elf32") ?
+		ELFCLASS32 : ELFCLASS64, EM_NONE);
 	pas = rproc->priv;
 	pas->dev = dev;
 	pas->rproc = rproc;
@@ -274,13 +302,13 @@ static int shima_pas_probe(struct platform_device *pdev)
 			     shima_pas_handover);
 	if (ret)
 		return ret;
-	ret = qcom_add_glink_subdev(rproc, &pas->glink, "lpass");
+	ret = qcom_add_glink_subdev(rproc, &pas->glink, data->ssr_name);
 	if (ret)
 		return ret;
-	ret = qcom_add_ssr_subdev(rproc, &pas->ssr, "lpass");
+	ret = qcom_add_ssr_subdev(rproc, &pas->ssr, data->ssr_name);
 	if (ret)
 		goto remove_glink;
-	pas->sysmon = qcom_add_sysmon_subdev(rproc, "adsp", ssctl_id);
+	pas->sysmon = qcom_add_sysmon_subdev(rproc, name, ssctl_id);
 	if (IS_ERR(pas->sysmon)) {
 		ret = PTR_ERR(pas->sysmon);
 		goto remove_ssr;
@@ -308,7 +336,9 @@ static int shima_pas_remove(struct platform_device *pdev)
 }
 
 static const struct of_device_id shima_pas_match[] = {
-	{ .compatible = "xiaomi,renoir-adsp-pas" },
+	{ .compatible = "xiaomi,renoir-adsp-pas", .data = &shima_adsp },
+	{ .compatible = "xiaomi,renoir-modem-pas", .data = &shima_modem },
+	{ .compatible = "xiaomi,renoir-cdsp-pas", .data = &shima_cdsp },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, shima_pas_match);
@@ -322,5 +352,5 @@ static struct platform_driver shima_pas_driver = {
 	},
 };
 module_platform_driver(shima_pas_driver);
-MODULE_DESCRIPTION("Xiaomi Renoir Shima ADSP PAS adapter");
+MODULE_DESCRIPTION("Xiaomi Renoir Shima DSP and modem PAS adapter");
 MODULE_LICENSE("GPL v2");
