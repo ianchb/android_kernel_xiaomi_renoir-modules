@@ -1352,6 +1352,18 @@ static int kgsl_drawobj_add_memobject(struct list_head *head,
 	return 0;
 }
 
+/* Preserve the SM8350 userspace prefix ABI for command submission lists. */
+static int kgsl_cmd_copy_from_user(void *dest, const void __user *src,
+		size_t kernel_size, size_t user_size)
+{
+	size_t copy_size = min(kernel_size, user_size);
+
+	if (!copy_size)
+		return -EINVAL;
+	memset(dest, 0, kernel_size);
+	return copy_from_user(dest, src, copy_size) ? -EFAULT : 0;
+}
+
 #define CMDLIST_FLAGS \
 	(KGSL_CMDLIST_IB | \
 	 KGSL_CMDLIST_CTXTSWITCH_PREAMBLE | \
@@ -1375,7 +1387,7 @@ int kgsl_drawobj_cmd_add_cmdlist(struct kgsl_device *device,
 		return ret;
 
 	for (i = 0; i < count; i++) {
-		if (copy_struct_from_user(&obj, sizeof(obj), ptr, size))
+		if (kgsl_cmd_copy_from_user(&obj, ptr, sizeof(obj), size))
 			return -EFAULT;
 
 		/* Sanity check the flags */
@@ -1414,7 +1426,7 @@ int kgsl_drawobj_cmd_add_memlist(struct kgsl_device *device,
 		return ret;
 
 	for (i = 0; i < count; i++) {
-		if (copy_struct_from_user(&obj, sizeof(obj), ptr, size))
+		if (kgsl_cmd_copy_from_user(&obj, ptr, sizeof(obj), size))
 			return -EFAULT;
 
 		if (!(obj.flags & KGSL_OBJLIST_MEMOBJ)) {
@@ -1492,7 +1504,7 @@ int kgsl_drawobj_sync_add_synclist(struct kgsl_device *device,
 		return -ENOMEM;
 
 	for (i = 0; i < count; i++) {
-		if (copy_struct_from_user(&syncpoint, sizeof(syncpoint), ptr, size))
+		if (kgsl_cmd_copy_from_user(&syncpoint, ptr, sizeof(syncpoint), size))
 			return -EFAULT;
 
 		sync.type = syncpoint.type;
