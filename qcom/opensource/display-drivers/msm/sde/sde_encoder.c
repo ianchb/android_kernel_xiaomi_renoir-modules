@@ -2666,6 +2666,15 @@ static int sde_encoder_virt_modeset_rc(struct drm_encoder *drm_enc,
 		if (msm_is_mode_seamless_dms(msm_mode) ||
 				(msm_is_mode_seamless_dyn_clk(msm_mode) &&
 				 is_cmd_mode)) {
+			/* Keep DSC and the old RSC timing until the last frame drains. */
+			if (is_cmd_mode && msm_is_mode_seamless_dms(msm_mode) &&
+			    of_machine_is_compatible("qcom,shima")) {
+				ret = sde_encoder_wait_for_event(drm_enc,
+						MSM_ENC_TX_COMPLETE);
+				if (ret && ret != -EWOULDBLOCK)
+					return ret;
+			}
+
 			/* restore resource state before releasing them */
 			ret = sde_encoder_resource_control(drm_enc,
 					SDE_ENC_RC_EVENT_PRE_MODESET);
