@@ -1,0 +1,6 @@
+{
+  "repository": "kernel/xiaomi/sm8350",
+  "commit": "2c06b9a2bc204b905256c0f24817a37a1d3453fe",
+  "path": "drivers/soc/qcom/qfprom-sys.c",
+  "sha256": "64a9b26adcf03fd177defba8f9324a2868e36660235a71794b442ea27102249a"
+}
