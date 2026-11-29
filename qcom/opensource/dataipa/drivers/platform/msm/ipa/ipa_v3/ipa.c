@@ -32,6 +32,7 @@
 #include <linux/soc/qcom/smem.h>
 #include <linux/qcom_scm.h>
 #include <asm/cacheflush.h>
+#include <linux/qcom_scm_renoir.h>
 #include <linux/soc/qcom/smem_state.h>
 #include <linux/of_irq.h>
 #include <linux/ctype.h>
@@ -8430,6 +8431,7 @@ static int ipa_firmware_load(const char *sub_sys)
 	}
 
 	ret = of_address_to_resource(node, 0, &res);
+	of_node_put(node);
 	if (ret) {
 		dev_err(dev, "error %d getting \"memory-region\" resource\n",
 			ret);
@@ -8484,7 +8486,7 @@ static int ipa3_mdt_load_ipa_fws(const char *sub_sys)
 	ret = ipa_firmware_load(sub_sys);
 	if (ret < 0) {
 		IPAERR("Unable to MDT load FW for sub_sys=%s\n", sub_sys);
-		return -EINVAL;
+		return ret;
 	}
 
 	IPADBG("MDT FW loading process is complete sub_sys=%s\n", sub_sys);
@@ -8795,8 +8797,7 @@ int ipa3_tz_unlock_reg(struct ipa_tz_unlock_reg_info *reg_info, u16 num_regs)
 {
 	int i, ret;
 	compat_size_t size;
-	struct tz_smmu_ipa_protect_region_iovec_s *ipa_tz_unlock_vec;
-	struct tz_smmu_ipa_protect_region_s cmd_buf;
+	struct qcom_scm_ipa_region *ipa_tz_unlock_vec;
 
 	if (reg_info ==  NULL || num_regs == 0) {
 		IPAERR("Bad parameters\n");
@@ -8809,21 +8810,13 @@ int ipa3_tz_unlock_reg(struct ipa_tz_unlock_reg_info *reg_info, u16 num_regs)
 		return -ENOMEM;
 
 	for (i = 0; i < num_regs; i++) {
-		ipa_tz_unlock_vec[i].input_addr = reg_info[i].reg_addr ^
-			(reg_info[i].reg_addr & 0xFFF);
-		ipa_tz_unlock_vec[i].output_addr = reg_info[i].reg_addr ^
-			(reg_info[i].reg_addr & 0xFFF);
-		ipa_tz_unlock_vec[i].size = reg_info[i].size;
-		ipa_tz_unlock_vec[i].attr = IPA_TZ_UNLOCK_ATTRIBUTE;
+		ipa_tz_unlock_vec[i].input_addr = cpu_to_le64(reg_info[i].reg_addr & ~0xfffULL);
+		ipa_tz_unlock_vec[i].output_addr = ipa_tz_unlock_vec[i].input_addr;
+		ipa_tz_unlock_vec[i].size = cpu_to_le64(reg_info[i].size);
+		ipa_tz_unlock_vec[i].attr = cpu_to_le32(IPA_TZ_UNLOCK_ATTRIBUTE);
 	}
 
-	/* pass physical address of command buffer */
-	cmd_buf.iovec_buf = virt_to_phys((void *)ipa_tz_unlock_vec);
-	cmd_buf.size_bytes = size;
-
-	ret = qcom_scm_mem_protect_region_id(
-			virt_to_phys((void *)ipa_tz_unlock_vec),
-			size);
+	ret = qcom_scm_ipa_unlock(ipa_tz_unlock_vec, num_regs);
 
 	if (ret) {
 		IPAERR("scm call SCM_SVC_MP failed: %d\n", ret);

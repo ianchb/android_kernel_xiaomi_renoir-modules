@@ -25,4 +25,15 @@ int qcom_scm_assign_mem_vmids(phys_addr_t address, size_t size,
 			    const struct qcom_scm_vmperm *dest,
 			    unsigned int dest_count);
 
+struct qcom_scm_ipa_region {
+	__le64 input_addr;
+	__le64 output_addr;
+	__le64 size;
+	__le32 attr;
+} __packed;
+
+int qcom_scm_ipa_unlock(const struct qcom_scm_ipa_region *regions,
+			unsigned int count);
+int qcom_scm_get_sec_dump_state(u32 *state);
+
 #endif

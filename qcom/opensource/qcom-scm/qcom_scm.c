@@ -1037,6 +1037,59 @@ int qcom_scm_assign_mem_vmids(phys_addr_t address, size_t size,
 }
 EXPORT_SYMBOL_GPL(qcom_scm_assign_mem_vmids);
 
+int qcom_scm_ipa_unlock(const struct qcom_scm_ipa_region *regions,
+			unsigned int count)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_MP,
+		.cmd = 0x10, /* Shima MP MEM_PROTECT_REGION_ID */
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.arginfo = QCOM_SCM_ARGS(2, QCOM_SCM_RO, QCOM_SCM_VAL),
+	};
+	dma_addr_t dma;
+	void *buffer;
+	size_t size;
+	int ret;
+
+	if (!regions || !count || count > U16_MAX)
+		return -EINVAL;
+	if (!qcom_scm_is_available())
+		return -EPROBE_DEFER;
+	size = count * sizeof(*regions);
+	buffer = dma_alloc_coherent(__scm->dev, size, &dma, GFP_KERNEL);
+	if (!buffer)
+		return -ENOMEM;
+	memcpy(buffer, regions, size);
+	desc.args[0] = dma;
+	desc.args[1] = size;
+	ret = qcom_scm_call(__scm->dev, &desc, NULL);
+	dma_free_coherent(__scm->dev, size, buffer, dma);
+	return ret > 0 ? -EIO : ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_ipa_unlock);
+
+int qcom_scm_get_sec_dump_state(u32 *state)
+{
+	struct qcom_scm_desc desc = {
+		.svc = 0x3, /* Shima UTIL */
+		.cmd = 0x10, /* GET_SEC_DUMP_STATE */
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+	struct qcom_scm_res res = { };
+	int ret;
+
+	if (!state)
+		return -EINVAL;
+	*state = 0;
+	if (!qcom_scm_is_available())
+		return -EPROBE_DEFER;
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+	if (!ret)
+		*state = res.result[0];
+	return ret > 0 ? -EIO : ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_get_sec_dump_state);
+
 /**
  * qcom_scm_ocmem_lock_available() - is OCMEM lock/unlock interface available
  */

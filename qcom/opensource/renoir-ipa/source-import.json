@@ -1,0 +1,74 @@
+{
+  "repository": "kernel/xiaomi/sm8550",
+  "commit": "86c2c5c4787bf13b560e587175d10f3968922db3",
+  "files": [
+    {
+      "source": "include/linux/ipa.h",
+      "sha256": "e7f889aa75cf4e249197e93bda165ddd44249bd63f7a2c615c1ce75b92a2f3a4"
+    },
+    {
+      "source": "include/linux/ipa_eth.h",
+      "sha256": "654ce4ff7a259c666277e295f6ea6fbf188a619f0c62e815b4130feb60285879"
+    },
+    {
+      "source": "include/linux/ipa_fmwk.h",
+      "sha256": "d6e13a2c95407c6e9c177c0ff0bbbe8d9124d680b7d77c8fd6f651a6bc1e07ea"
+    },
+    {
+      "source": "include/linux/ipa_mhi.h",
+      "sha256": "1b6b1ebaae165971c6faad2e1e83cbcf9d0995adc412d5c20f8f517768ce5ac7"
+    },
+    {
+      "source": "include/linux/ipa_odu_bridge.h",
+      "sha256": "d2597a79000d02a574a8cc7dca3d3bd7637d20a52120deb89eb8f939fc9b3333"
+    },
+    {
+      "source": "include/linux/ipa_qdss.h",
+      "sha256": "11a27a15a91778214142e31918168ed565a92264d89f7db6e50feb3cb552ef58"
+    },
+    {
+      "source": "include/linux/ipa_uc_offload.h",
+      "sha256": "4d20238e354273371641e9bdabe3a1963f65bc2813bd8c6d14b78ca4073cb474"
+    },
+    {
+      "source": "include/linux/ipa_usb.h",
+      "sha256": "4316229591623b29746f826831a75b055d4e8f903f24f2f7c829f8266284508c"
+    },
+    {
+      "source": "include/linux/ipa_wdi3.h",
+      "sha256": "ceb9e4a743eca0d4cd928e77848d659f24926e1c2a4eb3d2dea6142aa71c5553"
+    },
+    {
+      "source": "include/linux/ipa_wigig.h",
+      "sha256": "c168b9a3a4f23682f90176d32605344162f41038284867ec2d2e2aab832583c1"
+    },
+    {
+      "source": "include/linux/mhi_dma.h",
+      "sha256": "43d2620a0c9b5f28eaf45abbdef9d2696a81c03dff95c5aefdc9b96aa0259070"
+    },
+    {
+      "source": "include/linux/msm_gsi.h",
+      "sha256": "b9124170f68f1077f316838c9a3284bf77886f145b9c3da0fd5f7735b3378a5f"
+    },
+    {
+      "source": "include/uapi/linux/ipa_qmi_service_v01.h",
+      "sha256": "696fae7c835da4246bbf95d84c4d06f90c4a8cd9074483123cb391830767300f"
+    },
+    {
+      "source": "include/uapi/linux/msm_ipa.h",
+      "sha256": "5acddf2022ebddae1560ceda16bc38291160c9d6aa03b48ae3d11f4fe6b367c9"
+    },
+    {
+      "source": "include/uapi/linux/msm_rmnet.h",
+      "sha256": "1c97ba5913a2aff3b62ea8a01978a968df5499a95df14f74ceee4d193cf1291e"
+    },
+    {
+      "source": "include/uapi/linux/rmnet_ipa_fd_ioctl.h",
+      "sha256": "3ab4b1302d4f075af3aca58c92bc73720d776af06fdc4a83c21fdcf8d124bd92"
+    },
+    {
+      "source": "drivers/platform/msm/ipa_fmwk/ipa_fmwk.c",
+      "sha256": "e9db11a60106244f9e8dee160f7da9c75b99cca39317759467f953f56cf79b2d"
+    }
+  ]
+}
