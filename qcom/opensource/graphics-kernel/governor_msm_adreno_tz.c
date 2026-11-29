@@ -14,6 +14,7 @@
 #include <linux/ftrace.h>
 #include <linux/mm.h>
 #include <linux/qcom_scm.h>
+#include <linux/qcom_scm_renoir.h>
 #include <asm/cacheflush.h>
 #include <linux/qtee_shmbridge.h>
 

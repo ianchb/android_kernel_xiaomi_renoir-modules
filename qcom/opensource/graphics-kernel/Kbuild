@@ -14,6 +14,9 @@ endif
 ifeq ($(CONFIG_ARCH_WAIPIO), y)
 	include $(KGSL_PATH)/config/gki_waipiodisp.conf
 endif
+ifeq ($(CONFIG_ARCH_SHIMA), y)
+	include $(KGSL_PATH)/config/gki_shima.conf
+endif
 ifeq ($(CONFIG_ARCH_KALAMA), y)
 	include $(KGSL_PATH)/config/gki_kalama.conf
 endif
@@ -67,7 +70,9 @@ msm_kgsl-y = \
 
 msm_kgsl-$(CONFIG_COMPAT) += kgsl_compat.o
 msm_kgsl-$(CONFIG_DEBUG_FS) += kgsl_debugfs.o
-msm_kgsl-$(CONFIG_ARM_SMMU) += kgsl_iommu.o
+ifneq ($(filter y m,$(CONFIG_ARM_SMMU)),)
+msm_kgsl-y += kgsl_iommu.o
+endif
 msm_kgsl-$(CONFIG_SYNC_FILE) += kgsl_sync.o
 msm_kgsl-$(CONFIG_QCOM_KGSL_PROCESS_RECLAIM) += kgsl_reclaim.o
 

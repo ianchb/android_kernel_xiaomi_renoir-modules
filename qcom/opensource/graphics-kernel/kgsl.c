@@ -13,14 +13,15 @@
 #include <linux/dma-map-ops.h>
 #include <linux/fdtable.h>
 #include <linux/io.h>
+#if IS_ENABLED(CONFIG_QCOM_MEM_BUF)
 #include <linux/mem-buf.h>
+#endif
 #include <linux/mman.h>
 #include <linux/mm_types.h>
 #include <linux/msm_kgsl.h>
 #include <linux/of.h>
 #include <linux/of_fdt.h>
 #include <linux/pm_runtime.h>
-#include <linux/qcom_dma_heap.h>
 #include <linux/security.h>
 #include <linux/sort.h>
 #include <linux/string_helpers.h>
@@ -3211,6 +3212,7 @@ static int verify_secure_access(struct kgsl_device *device,
 	struct kgsl_mem_entry *entry, struct dma_buf *dmabuf)
 {
 	bool secure = entry->memdesc.priv & KGSL_MEMDESC_SECURE;
+#if IS_ENABLED(CONFIG_QCOM_MEM_BUF)
 	uint32_t *vmid_list = NULL, *perms_list = NULL;
 	uint32_t nelems = 0;
 	int i;
@@ -3242,6 +3244,10 @@ static int verify_secure_access(struct kgsl_device *device,
 		return -EPERM;
 
 	return 0;
+#else
+	/* Protected imports require the allocator's VM permission provider. */
+	return secure ? -EOPNOTSUPP : 0;
+#endif
 }
 
 static int kgsl_setup_dma_buf(struct kgsl_device *device,

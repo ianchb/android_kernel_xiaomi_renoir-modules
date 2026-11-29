@@ -17,7 +17,7 @@
 #include <linux/qcom-iommu-util.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
-#include <linux/soc/qcom/llcc-qcom.h>
+#include <linux/soc/qcom/renoir-llcc.h>
 #include <linux/sysfs.h>
 #include <linux/mailbox/qmp.h>
 #include <linux/version.h>

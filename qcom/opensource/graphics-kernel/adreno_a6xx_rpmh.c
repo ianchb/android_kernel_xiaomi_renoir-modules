@@ -52,6 +52,10 @@ static int rpmh_arc_cmds(struct rpmh_arc_vals *arc, const char *res_id)
 	size_t len = 0;
 
 	arc->val = cmd_db_read_aux_data(res_id, &len);
+	if (IS_ERR(arc->val))
+		return PTR_ERR(arc->val);
+	if (!arc->val || len < sizeof(*arc->val) || len % sizeof(*arc->val))
+		return -EINVAL;
 
 	/*
 	 * cmd_db_read_aux_data() gives us a zero-padded table of
@@ -223,12 +227,26 @@ static struct rpmh_bw_votes *build_rpmh_bw_votes(struct bcm *bcms,
 
 	/* Get the cmd-db information for each BCM */
 	for (i = 0; i < bcm_count; i++) {
-		size_t l;
+		size_t l = 0;
 		const struct bcm_data *data;
 
 		data = cmd_db_read_aux_data(bcms[i].name, &l);
+		if (IS_ERR(data)) {
+			int ret = PTR_ERR(data);
+
+			free_rpmh_bw_votes(votes);
+			return ERR_PTR(ret);
+		}
+		if (!data || l < sizeof(*data) || !le32_to_cpu(data->unit)) {
+			free_rpmh_bw_votes(votes);
+			return ERR_PTR(-EINVAL);
+		}
 
 		votes->addrs[i] = cmd_db_read_addr(bcms[i].name);
+		if (!votes->addrs[i]) {
+			free_rpmh_bw_votes(votes);
+			return ERR_PTR(-EINVAL);
+		}
 
 		bcms[i].unit = le32_to_cpu(data->unit);
 		bcms[i].width = le16_to_cpu(data->width);

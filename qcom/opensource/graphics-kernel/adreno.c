@@ -16,7 +16,7 @@
 #include <linux/msm_kgsl.h>
 #include <linux/regulator/consumer.h>
 #include <linux/nvmem-consumer.h>
-#include <linux/soc/qcom/llcc-qcom.h>
+#include <linux/soc/qcom/renoir-llcc.h>
 #include <linux/trace.h>
 #include <linux/version.h>
 #include <soc/qcom/dcvs.h>
@@ -3623,7 +3623,11 @@ module_exit(kgsl_3d_exit);
 
 MODULE_DESCRIPTION("3D Graphics driver");
 MODULE_LICENSE("GPL v2");
+#if IS_ENABLED(CONFIG_ARCH_SHIMA)
+MODULE_SOFTDEP("pre: arm_smmu qfprom gpucc-shima gcc-shima");
+#else
 MODULE_SOFTDEP("pre: arm_smmu nvmem_qfprom socinfo");
+#endif
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
 MODULE_IMPORT_NS(DMA_BUF);
 #endif

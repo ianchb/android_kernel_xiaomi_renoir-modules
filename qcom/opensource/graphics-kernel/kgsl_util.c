@@ -160,8 +160,13 @@ out:
 int kgsl_zap_shader_unload(struct device *dev)
 {
 	int ret;
+	int retry;
 
-	ret = qcom_scm_pas_shutdown_retry(GPU_PASID);
+	ret = qcom_scm_pas_shutdown(GPU_PASID);
+	for (retry = 0; ret && retry < 50; retry++) {
+		msleep(100);
+		ret = qcom_scm_pas_shutdown(GPU_PASID);
+	}
 	if (ret)
 		dev_err(dev, "Error %d while PAS shutdown\n", ret);
 

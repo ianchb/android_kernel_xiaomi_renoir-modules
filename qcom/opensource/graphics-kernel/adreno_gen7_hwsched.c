@@ -7,7 +7,7 @@
 #include <linux/clk.h>
 #include <linux/component.h>
 #include <linux/interconnect.h>
-#include <linux/soc/qcom/llcc-qcom.h>
+#include <linux/soc/qcom/renoir-llcc.h>
 
 #include "adreno.h"
 #include "adreno_gen7.h"
