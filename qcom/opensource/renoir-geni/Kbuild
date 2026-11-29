@@ -5,3 +5,8 @@ obj-m += spi-renoir-geni.o
 spi-renoir-geni-y := spi.o
 obj-m += i2c-renoir-geni.o
 i2c-renoir-geni-y := i2c.o
+
+ifeq ($(RENOIR_GENI_UART),1)
+obj-m := serial-renoir-geni.o
+serial-renoir-geni-y := serial.o
+endif

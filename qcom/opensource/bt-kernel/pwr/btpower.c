@@ -59,7 +59,7 @@
  * enum btpower_vreg_param: Voltage regulator TCS param
  * @BTPOWER_VREG_VOLTAGE: Provides voltage level to be configured in TCS
  * @BTPOWER_VREG_MODE: Regulator mode
- * @BTPOWER_VREG_TCS_ENABLE: Set Voltage regulator enable config in TCS
+ * @BTPOWER_VREG_ENABLE: Set Voltage regulator enable config in TCS
  */
 enum btpower_vreg_param {
 	BTPOWER_VREG_VOLTAGE,
@@ -69,9 +69,9 @@ enum btpower_vreg_param {
 
 /**
  * enum btpower_tcs_seq: TCS sequence ID for trigger
- * BTPOWER_TCS_UP_SEQ: TCS Sequence based on up trigger / Wake TCS
- * BTPOWER_TCS_DOWN_SEQ: TCS Sequence based on down trigger / Sleep TCS
- * BTPOWER_TCS_ALL_SEQ: Update for both up and down triggers
+ * @BTPOWER_TCS_UP_SEQ: TCS Sequence based on up trigger / Wake TCS
+ * @BTPOWER_TCS_DOWN_SEQ: TCS Sequence based on down trigger / Sleep TCS
+ * @BTPOWER_TCS_ALL_SEQ: Update for both up and down triggers
  */
 enum btpower_tcs_seq {
 	BTPOWER_TCS_UP_SEQ,
@@ -264,7 +264,7 @@ static int btpower_get_temperature(struct btpower_platform_data *pdata,
 
 	thermal_dev = thermal_zone_get_zone_by_name(pdata->tsens);
 	if (IS_ERR(thermal_dev)) {
-		pr_err("Fail to get thermal zone. ret: %d\n",
+		pr_err("Fail to get thermal zone. ret: %ld\n",
 			PTR_ERR(thermal_dev));
 		return PTR_ERR(thermal_dev);
 	}
@@ -277,7 +277,7 @@ static int btpower_get_temperature(struct btpower_platform_data *pdata,
 }
 
 #ifdef CONFIG_BT_HW_SECURE_DISABLE
-int perisec_cnss_bt_hw_disable_check(struct btpower_platform_data *plat_priv)
+static int perisec_cnss_bt_hw_disable_check(struct btpower_platform_data *plat_priv)
 {
 	struct Object client_env;
 	struct Object app_object;
@@ -338,7 +338,7 @@ end:
 	return ret;
 }
 #else
-int perisec_cnss_bt_hw_disable_check(struct btpower_platform_data *plat_priv)
+static int perisec_cnss_bt_hw_disable_check(struct btpower_platform_data *plat_priv)
 {
 	return 0;
 }
@@ -1550,6 +1550,7 @@ static const struct file_operations bt_dev_fops = {
 
 static int __init btpower_init(void)
 {
+	struct device *bt_device;
 	int ret = 0;
 
 	probe_finished = false;
@@ -1563,21 +1564,23 @@ static int __init btpower_init(void)
 	bt_major = register_chrdev(0, "bt", &bt_dev_fops);
 	if (bt_major < 0) {
 		pr_err("%s: failed to allocate char dev\n", __func__);
-		ret = -1;
+		ret = bt_major;
 		goto chrdev_err;
 	}
 
 	bt_class = class_create(THIS_MODULE, "bt-dev");
 	if (IS_ERR(bt_class)) {
 		pr_err("%s: coudn't create class\n", __func__);
-		ret = -1;
+		ret = PTR_ERR(bt_class);
 		goto class_err;
 	}
 
 
-	if (device_create(bt_class, NULL, MKDEV(bt_major, 0),
-		NULL, "btpower") == NULL) {
+	bt_device = device_create(bt_class, NULL, MKDEV(bt_major, 0),
+				  NULL, "btpower");
+	if (IS_ERR(bt_device)) {
 		pr_err("%s: failed to allocate char dev\n", __func__);
+		ret = PTR_ERR(bt_device);
 		goto device_err;
 	}
 	return 0;
@@ -1595,7 +1598,7 @@ driver_err:
 /**
  * bt_aop_send_msg: Sends json message to AOP using QMP
  * @plat_priv: Pointer to cnss platform data
- * @msg: String in json format
+ * @mbox_msg: String in json format
  *
  * AOP accepts JSON message to configure WLAN/BT resources. Format as follows:
  * To send VReg config: {class: wlan_pdc, ss: <pdc_name>,
@@ -1606,7 +1609,7 @@ driver_err:
  *
  * Return: 0 for success
  */
- int bt_aop_send_msg(struct btpower_platform_data *plat_priv, char *mbox_msg)
+ static int bt_aop_send_msg(struct btpower_platform_data *plat_priv, char *mbox_msg)
  {
 	struct qmp_pkt pkt;
 	int ret = 0;
