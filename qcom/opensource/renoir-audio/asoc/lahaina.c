@@ -7628,9 +7628,6 @@ static int msm_populate_dai_link_component_of_node(
 	}
 
 	for (i = 0; i < card->num_links; i++) {
-		if (dai_link[i].platforms->of_node && dai_link[i].cpus->of_node)
-			continue;
-
 		/* populate platform_of_node for snd card dai links */
 		if (dai_link[i].platforms->name &&
 		    !dai_link[i].platforms->of_node) {
@@ -7698,10 +7695,35 @@ static int msm_populate_dai_link_component_of_node(
 					ret = -ENODEV;
 					goto err;
 				}
+				if (of_device_is_compatible(np, "tfa,tfa98xx")) {
+					struct of_phandle_args args = { .np = np };
+
+					ret = snd_soc_get_dai_name(&args,
+						&dai_link[i].codecs[j].dai_name);
+					if (ret) {
+						dev_err_probe(cdev, ret,
+							"DAI provider %pOF is not ready\n", np);
+						of_node_put(np);
+						goto err;
+					}
+				}
 				dai_link[i].codecs[j].of_node = np;
 				dai_link[i].codecs[j].name = NULL;
 			}
 		}
+	}
+
+	/* A zero MI2S line mask describes an unwired backend, not a PCM. */
+	for (i = 0; i < card->num_links; i++) {
+		u32 lines;
+
+		if (!dai_link[i].no_pcm || dai_link[i].num_cpus != 1)
+			continue;
+		np = dai_link[i].cpus->of_node;
+		if (of_device_is_compatible(np, "qcom,msm-dai-q6-mi2s") &&
+		    !of_property_read_u32(np, "qcom,msm-mi2s-lines", &lines) &&
+		    !lines)
+			dai_link[i].ignore = 1;
 	}
 
 	/* In multi-codec scenario, check if codecs are enabled for this platform */
@@ -9012,7 +9034,7 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 
 	ret = msm_populate_dai_link_component_of_node(card);
 	if (ret) {
-		ret = -EPROBE_DEFER;
+		dev_err_probe(&pdev->dev, ret, "DAI endpoint mapping failed\n");
 		goto err;
 	}
 
@@ -9028,6 +9050,7 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 
 	ret = devm_snd_soc_register_card(&pdev->dev, card);
 	if (ret == -EPROBE_DEFER) {
+		dev_err_probe(&pdev->dev, ret, "ASoC card binding deferred\n");
 		if (codec_reg_done)
 			ret = -EINVAL;
 		goto err;

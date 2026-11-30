@@ -39,7 +39,17 @@ static const struct msm_dai_aif msm_dai_aifs[] = {
 	{ "SLIMBUS8_HOSTLESS Capture", "SLIM8_UL_HL" },
 	{ "CDC_DMA_HOSTLESS Playback", "CDC_DMA_DL_HL" },
 	{ "CDC_DMA_HOSTLESS Capture", "CDC_DMA_UL_HL" },
+#if defined(CONFIG_TARGET_PRODUCT_CETUS)
 	{ "ULTRAOUND_HOSTLESS Playback", "RX1_CDC_DMA_DL_US" },
+#elif defined(CONFIG_TARGET_PRODUCT_RENOIR)
+	{ "ULTRAOUND_HOSTLESS Playback", "TERT_MI2S_DL_HL" },
+#elif defined(CONFIG_TARGET_PRODUCT_LISA) || defined(CONFIG_TARGET_PRODUCT_MONA) || defined(CONFIG_TARGET_PRODUCT_ZIJIN)
+	{ "ULTRAOUND_HOSTLESS Playback", "PRI_TDM_RX_1_DL_US" },
+#elif defined(CONFIG_TARGET_PRODUCT_TAOYAO)
+	{ "ULTRAOUND_HOSTLESS Playback", "PRI_MI2S_DL_HL" },
+#else
+	{ "ULTRAOUND_HOSTLESS Playback", "TERT_TDM_RX_1_DL_US" },
+#endif
 	{ "ULTRAOUND_HOSTLESS Capture", "TX4_CDC_DMA_UL_US" },
 	{ "TX3_CDC_DMA_HOSTLESS Capture", "TX3_CDC_DMA_UL_HL" },
 	{ "TX4_CDC_DMA_HOSTLESS Capture", "TX4_CDC_DMA_UL_HL" },
@@ -742,12 +752,6 @@ static struct snd_soc_dai_driver msm_fe_dais[] = {
 	{
 		.playback = {
 			.stream_name = "ULTRAOUND_HOSTLESS Playback",
-#if defined (CONFIG_TARGET_PRODUCT_CETUS)
-#elif defined (CONFIG_TARGET_PRODUCT_RENOIR)
-#elif defined(CONFIG_TARGET_PRODUCT_LISA) || defined(CONFIG_TARGET_PRODUCT_MONA) || defined(CONFIG_TARGET_PRODUCT_ZIJIN)
-#elif defined(CONFIG_TARGET_PRODUCT_TAOYAO)
-#else
-#endif
 			.rates = SNDRV_PCM_RATE_8000 | SNDRV_PCM_RATE_11025 |
 				SNDRV_PCM_RATE_16000 | SNDRV_PCM_RATE_22050 |
 				SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_44100 |

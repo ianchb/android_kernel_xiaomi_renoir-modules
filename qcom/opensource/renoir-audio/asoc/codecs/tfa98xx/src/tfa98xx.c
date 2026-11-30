@@ -3123,6 +3123,8 @@ static int tfa98xx_probe(struct snd_soc_codec *codec)
 	struct snd_soc_dapm_context *dapm = snd_soc_codec_get_dapm(codec);
 #endif
 	int ret;
+	char playback_stream[50];
+	char capture_stream[50];
 
 	printk(KERN_ERR "tfa98xx_probe enter\n");///
 
@@ -3163,8 +3165,16 @@ static int tfa98xx_probe(struct snd_soc_codec *codec)
 	snd_soc_dapm_ignore_suspend(dapm, "DMIC2");
 	snd_soc_dapm_ignore_suspend(dapm, "DMIC3");
 	snd_soc_dapm_ignore_suspend(dapm, "DMIC4");
-	snd_soc_dapm_ignore_suspend(dapm, "AIF Playback-1-34");
-	snd_soc_dapm_ignore_suspend(dapm, "AIF Capture-1-34");
+	/* The codec DAI and its AIF widgets are suffixed with the actual
+	 * adapter/address pair in tfa98xx_append_i2c_address().  Renoir has
+	 * two TFA9873 devices at 0x34 and 0x35; keeping 0x34 here leaves the
+	 * second codec's DAPM path unrecognised. */
+	snprintf(playback_stream, sizeof(playback_stream), "AIF Playback-%x-%x",
+		 tfa98xx->i2c->adapter->nr, tfa98xx->i2c->addr);
+	snprintf(capture_stream, sizeof(capture_stream), "AIF Capture-%x-%x",
+		 tfa98xx->i2c->adapter->nr, tfa98xx->i2c->addr);
+	snd_soc_dapm_ignore_suspend(dapm, playback_stream);
+	snd_soc_dapm_ignore_suspend(dapm, capture_stream);
 
 	dev_info(codec->dev, "tfa98xx codec registered (%s)",
 		tfa98xx->fw.name);

@@ -87,6 +87,7 @@ CFLAGS_asoc/msm-pcm-routing-devdep.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SO
 CFLAGS_asoc/msm-qti-pp-config.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
 obj-m += machine_dlkm.o
 machine_dlkm-y := asoc/lahaina.o
+CFLAGS_asoc/lahaina.o += -DCONFIG_QCOM_FSA4480_I2C_MODULE=1
 CFLAGS_asoc/lahaina.o += -DCONFIG_SND_SOC_TFA9874 -DCONFIG_SND_SOC_TFA9874_DAVI_I2S -DTFA_NON_DSP_SOLUTION -DCONFIG_TARGET_PRODUCT_RENOIR -DQCOM_HAPTIC_BOB
 
 # asoc/codecs
@@ -100,6 +101,7 @@ obj-m += stub_dlkm.o
 stub_dlkm-y := asoc/codecs/msm_stub.o
 obj-m += mbhc_dlkm.o
 mbhc_dlkm-y := asoc/codecs/wcd-mbhc-v2.o asoc/codecs/wcd-mbhc-adc.o
+CFLAGS_asoc/codecs/wcd-mbhc-v2.o += -DCONFIG_QCOM_FSA4480_I2C_MODULE=1
 obj-m += swr_haptics_dlkm.o
 swr_haptics_dlkm-y := asoc/codecs/swr-haptics.o
 

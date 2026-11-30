@@ -186,14 +186,23 @@ int msm_cdc_pinctrl_set_wakeup_capable(struct device_node *np, bool enable)
 	struct msm_cdc_pinctrl_info *gpio_data;
 	int ret = 0;
 	u32 i = 0, temp = 0;
+	struct platform_device *tlmm = NULL;
+	struct device_node *tlmm_np;
 
 	gpio_data = msm_cdc_pinctrl_get_gpiodata(np);
 	if (!gpio_data)
 		return -EINVAL;
 
 	if (gpio_data->wakeup_capable) {
+		tlmm_np = of_find_compatible_node(NULL, NULL, "qcom,shima-pinctrl");
+		if (!tlmm_np)
+			return -ENODEV;
+		tlmm = of_find_device_by_node(tlmm_np);
+		of_node_put(tlmm_np);
+		if (!tlmm)
+			return -EPROBE_DEFER;
 		for (i = 0; i < gpio_data->count; i++) {
-			ret = msm_gpio_mpm_wake_set(gpio_data->tlmm_gpio[i],
+			ret = msm_pinctrl_mpm_wake_set(tlmm, gpio_data->tlmm_gpio[i],
 						    enable);
 			if (ret < 0)
 				goto exit;
@@ -212,6 +221,8 @@ int msm_cdc_pinctrl_set_wakeup_capable(struct device_node *np, bool enable)
 		}
 	}
 exit:
+	if (tlmm)
+		put_device(&tlmm->dev);
 	return ret;
 }
 EXPORT_SYMBOL(msm_cdc_pinctrl_set_wakeup_capable);

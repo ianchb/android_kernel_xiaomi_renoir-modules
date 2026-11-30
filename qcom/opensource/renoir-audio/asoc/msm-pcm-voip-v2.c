@@ -1615,16 +1615,54 @@ static int voip_get_media_type(uint32_t mode, uint32_t rate_type,
 }
 
 
-static const struct snd_pcm_ops msm_pcm_ops = {
-	.open           = msm_pcm_open,
-	.copy_user	= msm_pcm_copy,
-	.hw_params	= msm_pcm_hw_params,
-	.close          = msm_pcm_close,
-	.prepare        = msm_pcm_prepare,
-	.trigger        = msm_pcm_trigger,
-	.pointer        = msm_pcm_pointer,
-	.mmap		= msm_pcm_mmap,
-};
+static int renoir_component_open(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream)
+{
+	return msm_pcm_open(substream);
+}
+
+static int renoir_component_copy_user(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream, int a, unsigned long hwoff, void __user *buf, unsigned long fbytes)
+{
+	return msm_pcm_copy(substream, a, hwoff, buf, fbytes);
+}
+
+static int renoir_component_hw_params(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream, struct snd_pcm_hw_params *params)
+{
+	return msm_pcm_hw_params(substream, params);
+}
+
+static int renoir_component_close(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream)
+{
+	return msm_pcm_close(substream);
+}
+
+static int renoir_component_prepare(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream)
+{
+	return msm_pcm_prepare(substream);
+}
+
+static int renoir_component_trigger(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream, int cmd)
+{
+	return msm_pcm_trigger(substream, cmd);
+}
+
+static snd_pcm_uframes_t renoir_component_pointer(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream)
+{
+	return msm_pcm_pointer(substream);
+}
+
+static int renoir_component_mmap(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream, struct vm_area_struct *vma)
+{
+	return msm_pcm_mmap(substream, vma);
+}
+
 
 static int msm_asoc_pcm_new(struct snd_soc_pcm_runtime *rtd)
 {
@@ -1637,10 +1675,23 @@ static int msm_asoc_pcm_new(struct snd_soc_pcm_runtime *rtd)
 	return ret;
 }
 
+static int renoir_component_construct(struct snd_soc_component *component,
+		struct snd_soc_pcm_runtime *rtd)
+{
+	return msm_asoc_pcm_new(rtd);
+}
+
 static struct snd_soc_component_driver msm_soc_component = {
 	.name		= DRV_NAME,
-	.ops		= &msm_pcm_ops,
-	.pcm_new	= msm_asoc_pcm_new,
+	.open	= renoir_component_open,
+	.copy_user	= renoir_component_copy_user,
+	.hw_params	= renoir_component_hw_params,
+	.close	= renoir_component_close,
+	.prepare	= renoir_component_prepare,
+	.trigger	= renoir_component_trigger,
+	.pointer	= renoir_component_pointer,
+	.mmap	= renoir_component_mmap,
+	.pcm_construct	= renoir_component_construct,
 	.probe		= msm_pcm_voip_probe,
 };
 

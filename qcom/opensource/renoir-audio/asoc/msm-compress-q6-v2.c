@@ -5729,27 +5729,93 @@ int msm_compr_new(struct snd_soc_pcm_runtime *rtd, int num)
 }
 EXPORT_SYMBOL(msm_compr_new);
 
-static struct snd_compr_ops msm_compr_ops = {
-	.open			= msm_compr_open,
-	.free			= msm_compr_free,
-	.trigger		= msm_compr_trigger,
-	.pointer		= msm_compr_pointer,
-	.set_params		= msm_compr_set_params,
-	.set_metadata		= msm_compr_set_metadata,
-	.get_metadata		= msm_compr_get_metadata,
+static int renoir_compress_open(struct snd_soc_component *component,
+		struct snd_compr_stream *cstream)
+{
+	return msm_compr_open(cstream);
+}
+
+static int renoir_compress_free(struct snd_soc_component *component,
+		struct snd_compr_stream *cstream)
+{
+	return msm_compr_free(cstream);
+}
+
+static int renoir_compress_trigger(struct snd_soc_component *component,
+		struct snd_compr_stream *cstream, int cmd)
+{
+	return msm_compr_trigger(cstream, cmd);
+}
+
+static int renoir_compress_pointer(struct snd_soc_component *component,
+		struct snd_compr_stream *cstream, struct snd_compr_tstamp *arg)
+{
+	return msm_compr_pointer(cstream, arg);
+}
+
+static int renoir_compress_set_params(struct snd_soc_component *component,
+		struct snd_compr_stream *cstream, struct snd_compr_params *params)
+{
+	return msm_compr_set_params(cstream, params);
+}
+
+static int renoir_compress_set_metadata(struct snd_soc_component *component,
+		struct snd_compr_stream *cstream, struct snd_compr_metadata *metadata)
+{
+	return msm_compr_set_metadata(cstream, metadata);
+}
+
+static int renoir_compress_get_metadata(struct snd_soc_component *component,
+		struct snd_compr_stream *cstream, struct snd_compr_metadata *metadata)
+{
+	return msm_compr_get_metadata(cstream, metadata);
+}
+
+static int renoir_compress_ack(struct snd_soc_component *component,
+		struct snd_compr_stream *cstream, size_t count)
+{
+	return msm_compr_ack(cstream, count);
+}
+
+static int renoir_compress_copy(struct snd_soc_component *component,
+		struct snd_compr_stream *cstream, char __user *buf, size_t count)
+{
+	return msm_compr_copy(cstream, buf, count);
+}
+
+static int renoir_compress_get_caps(struct snd_soc_component *component,
+		struct snd_compr_stream *cstream, struct snd_compr_caps *arg)
+{
+	return msm_compr_get_caps(cstream, arg);
+}
+
+static int renoir_compress_get_codec_caps(struct snd_soc_component *component,
+		struct snd_compr_stream *cstream, struct snd_compr_codec_caps *codec)
+{
+	return msm_compr_get_codec_caps(cstream, codec);
+}
+
+static const struct snd_compress_ops msm_compr_ops = {
+	.open			= renoir_compress_open,
+	.free			= renoir_compress_free,
+	.trigger		= renoir_compress_trigger,
+	.pointer		= renoir_compress_pointer,
+	.set_params		= renoir_compress_set_params,
+	.set_metadata		= renoir_compress_set_metadata,
+	.get_metadata		= renoir_compress_get_metadata,
 #if IS_ENABLED(CONFIG_AUDIO_QGKI)
 	.set_next_track_param	= msm_compr_set_next_track_param,
 #endif /* CONFIG_AUDIO_QGKI */
-	.ack			= msm_compr_ack,
-	.copy			= msm_compr_copy,
-	.get_caps		= msm_compr_get_caps,
-	.get_codec_caps		= msm_compr_get_codec_caps,
+	.ack			= renoir_compress_ack,
+	.copy			= renoir_compress_copy,
+	.get_caps		= renoir_compress_get_caps,
+	.get_codec_caps		= renoir_compress_get_codec_caps,
 };
 
 static struct snd_soc_component_driver msm_soc_component = {
 	.name		= DRV_NAME,
 	.probe		= msm_compr_probe,
-	.compr_ops	= &msm_compr_ops,
+	.compress_ops	= &msm_compr_ops,
 };
 
 static int msm_compr_dev_probe(struct platform_device *pdev)
