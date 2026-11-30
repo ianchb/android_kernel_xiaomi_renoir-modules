@@ -33681,10 +33681,7 @@ static const struct snd_soc_dapm_widget msm_qdsp6_widgets[] = {
 #elif defined(CONFIG_TARGET_PRODUCT_LISA) || defined(CONFIG_TARGET_PRODUCT_MONA) || defined(CONFIG_TARGET_PRODUCT_ZIJIN)
 	SND_SOC_DAPM_AIF_IN("PRI_TDM_RX_1_DL_US", "ULTRAOUND_HOSTLESS Playback",
 		0, SND_SOC_NOPM, 0, 0),
-#elif defined(CONFIG_TARGET_PRODUCT_RENOIR)
-	SND_SOC_DAPM_AIF_IN("TERT_MI2S_DL_HL", "ULTRAOUND_HOSTLESS Playback",
-		0, SND_SOC_NOPM, 0, 0),
-#else
+#elif !defined(CONFIG_TARGET_PRODUCT_RENOIR)
 	SND_SOC_DAPM_AIF_IN("TERT_TDM_RX_1_DL_US", "ULTRAOUND_HOSTLESS Playback",
 		0, SND_SOC_NOPM, 0, 0),
 #endif
@@ -34364,6 +34361,7 @@ static const struct snd_soc_dapm_widget msm_qdsp6_widgets_mi2s[] = {
 	SND_SOC_DAPM_AIF_IN("SEC_MI2S_DL_HL",
 		"Secondary MI2S_RX Hostless Playback",
 		0, SND_SOC_NOPM, 0, 0),
+	/* Renoir's ultrasound and ordinary hostless FEs both route to this AIF. */
 	SND_SOC_DAPM_AIF_IN("TERT_MI2S_DL_HL",
 		"Tertiary MI2S_RX Hostless Playback",
 		0, SND_SOC_NOPM, 0, 0),
