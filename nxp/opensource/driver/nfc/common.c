@@ -208,17 +208,14 @@ void gpio_free_all(struct nfc_dev *nfc_dev)
 {
 	struct platform_gpio *nfc_gpio = &nfc_dev->configs.gpio;
 
-	if (gpio_is_valid(nfc_gpio->clkreq))
+	gpio_free(nfc_gpio->irq);
+	if (!nfc_dev->hw_initialized)
+		return;
+	if (!nfc_dev->configs.clk_pin_voting)
 		gpio_free(nfc_gpio->clkreq);
-
 	if (gpio_is_valid(nfc_gpio->dwl_req))
 		gpio_free(nfc_gpio->dwl_req);
-
-	if (gpio_is_valid(nfc_gpio->irq))
-		gpio_free(nfc_gpio->irq);
-
-	if (gpio_is_valid(nfc_gpio->ven))
-		gpio_free(nfc_gpio->ven);
+	gpio_free(nfc_gpio->ven);
 }
 
 void nfc_misc_unregister(struct nfc_dev *nfc_dev, int count)
@@ -420,59 +417,44 @@ long nfc_dev_compat_ioctl(struct file *pfile, unsigned int cmd,
  */
 int nfc_post_init(struct nfc_dev *nfc_dev)
 {
-	int ret=0;
-	static int post_init_success;
-	struct platform_configs nfc_configs;
-	struct platform_gpio *nfc_gpio;
+	struct platform_gpio *gpio = &nfc_dev->configs.gpio;
+	int ret;
 
-	if(post_init_success)
+	if (nfc_dev->hw_initialized)
 		return 0;
-	if (!nfc_dev)
-		return -ENODEV;
 
-	memcpy(&nfc_configs, &nfc_dev->configs, sizeof(struct platform_configs));
-	nfc_gpio = &nfc_configs.gpio;
-
-	ret = configure_gpio(nfc_gpio->ven, GPIO_OUTPUT);
-	if (ret) {
-		pr_err("%s: unable to request nfc reset gpio [%d]\n",
-			__func__, nfc_gpio->ven);
+	ret = configure_gpio(gpio->ven, GPIO_OUTPUT);
+	if (ret)
 		return ret;
+	if (gpio_is_valid(gpio->dwl_req)) {
+		ret = configure_gpio(gpio->dwl_req, GPIO_OUTPUT);
+		if (ret)
+			goto free_ven;
 	}
-
-	ret = configure_gpio(nfc_gpio->dwl_req, GPIO_OUTPUT);
-	if (ret) {
-		pr_err("%s: unable to request nfc firm downl gpio [%d]\n",
-			__func__, nfc_gpio->dwl_req);
+	if (!nfc_dev->configs.clk_pin_voting) {
+		ret = configure_gpio(gpio->clkreq, GPIO_INPUT);
+		if (ret)
+			goto free_dwl;
 	}
-
-        if(!(nfc_configs.clk_pin_voting)){
-                ret = configure_gpio(nfc_gpio->clkreq, GPIO_INPUT);
-                if (ret) {
-                        pr_err("%s: unable to request nfc clkreq gpio [%d]\n",
-                              __func__, nfc_gpio->clkreq);
-                        return ret;
-                }
-        }
-
 	ret = nfcc_hw_check(nfc_dev);
 	if (ret || nfc_dev->nfc_state == NFC_STATE_UNKNOWN) {
-		pr_err("nfc hw check failed ret %d\n", ret);
-		gpio_free(nfc_gpio->dwl_req);
-		gpio_free(nfc_gpio->ven);
-		return ret;
+		if (!nfc_dev->configs.clk_pin_voting)
+			gpio_free(gpio->clkreq);
+		ret = ret ?: -ENODEV;
+		goto free_dwl;
 	}
-
-	/*Initialising sempahore to disbale NFC Ven GPIO only after eSE is power off flag is set */
-	if (nfc_dev->configs.CNSS_NFC_HW_SECURE_ENABLE == true) {
-		sema_init(&sem_eSE_pwr_off,0);
-	}
-
-	post_init_success = 1;
-	pr_info("%s success\n", __func__);
+	if (nfc_dev->configs.CNSS_NFC_HW_SECURE_ENABLE)
+		sema_init(&sem_eSE_pwr_off, 0);
+	nfc_dev->hw_initialized = true;
 	return 0;
 
-
+free_dwl:
+	if (gpio_is_valid(gpio->dwl_req))
+		gpio_free(gpio->dwl_req);
+free_ven:
+	gpio_set_value(gpio->ven, 0);
+	gpio_free(gpio->ven);
+	return ret;
 }
 
 /**
@@ -650,6 +632,9 @@ long nfc_dev_ioctl(struct file *pfile, unsigned int cmd, unsigned long arg)
 		break;
 	case ESE_GET_PWR:
 		ret = nfc_ese_pwr(nfc_dev, ESE_POWER_STATE);
+		break;
+	case NFC_GET_PLATFORM_TYPE:
+		ret = nfc_dev->interface;
 		break;
 	case NFCC_GET_INFO:
 		ret = nfc_ioctl_nfcc_info(pfile, arg);
