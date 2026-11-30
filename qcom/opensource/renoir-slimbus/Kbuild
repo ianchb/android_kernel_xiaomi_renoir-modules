@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+ccflags-y += -DCONFIG_QCOM_QMI_HELPERS_MODULE=1 -DCONFIG_QCOM_PDR_HELPERS_MODULE=1
+obj-m += slimbus.o slim-qcom-ngd-ctrl.o bam-dma.o
+slimbus-y := core.o messaging.o sched.o stream.o
+slim-qcom-ngd-ctrl-y := qcom-ngd-ctrl.o
+bam-dma-y := dma/qcom/bam_dma.o

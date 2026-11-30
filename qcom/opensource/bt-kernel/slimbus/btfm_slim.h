@@ -8,6 +8,10 @@
 #define BTFM_SLIM_H
 #include <linux/slimbus.h>
 
+/* The externally built SLIMbus provider preserves the legacy split teardown. */
+int slim_stream_unprepare_disconnect_port(struct slim_stream_runtime *stream,
+		bool disconnect_ports, bool is_session_completed);
+
 #define BTFMSLIM_DBG(fmt, arg...)  pr_debug("%s: " fmt "\n", __func__, ## arg)
 #define BTFMSLIM_INFO(fmt, arg...) pr_info("%s: " fmt "\n", __func__, ## arg)
 #define BTFMSLIM_ERR(fmt, arg...)  pr_err("%s: " fmt "\n", __func__, ## arg)
