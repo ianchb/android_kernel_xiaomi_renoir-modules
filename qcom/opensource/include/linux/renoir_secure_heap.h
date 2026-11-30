@@ -3,6 +3,12 @@
 #define _RENOIR_SECURE_HEAP_H
 #include <linux/dma-buf.h>
 
+#define RENOIR_SECURE_DISPLAY_HEAP 11
+#define RENOIR_SECURE_FLAG (1U << 31)
+#define RENOIR_SECURE_CP_NON_PIXEL (1U << 20)
+#define RENOIR_SECURE_CP_CAMERA (1U << 21)
+#define RENOIR_SECURE_CP_CDSP (1U << 29)
+
 enum renoir_buffer_domain {
 	RENOIR_BUFFER_UNPROTECTED,
 	RENOIR_BUFFER_SECURE_PIXEL,

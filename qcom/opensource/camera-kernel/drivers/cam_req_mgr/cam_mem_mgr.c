@@ -12,8 +12,7 @@
 #include <linux/version.h>
 #include <linux/debugfs.h>
 #if IS_REACHABLE(CONFIG_DMABUF_HEAPS)
-#include <linux/mem-buf.h>
-#include <soc/qcom/secure_buffer.h>
+#include <linux/renoir_secure_heap.h>
 #endif
 
 #include "cam_compat.h"
@@ -595,7 +594,6 @@ EXPORT_SYMBOL(cam_mem_mgr_cpu_access_op);
 
 #if IS_REACHABLE(CONFIG_DMABUF_HEAPS)
 
-#define CAM_MAX_VMIDS 4
 
 static void cam_mem_mgr_put_dma_heaps(void)
 {
@@ -613,15 +611,15 @@ static int cam_mem_mgr_get_dma_heaps(void)
 	tbl.secure_display_heap = NULL;
 	tbl.ubwc_p_heap = NULL;
 
-	tbl.system_heap = dma_heap_find("qcom,system");
+	tbl.system_heap = dma_heap_find("system");
 	if (IS_ERR_OR_NULL(tbl.system_heap)) {
-		rc = PTR_ERR(tbl.system_heap);
-		CAM_ERR(CAM_MEM, "qcom system heap not found, rc=%d", rc);
+		rc = tbl.system_heap ? PTR_ERR(tbl.system_heap) : -ENODEV;
+		CAM_ERR(CAM_MEM, "system heap not found, rc=%d", rc);
 		tbl.system_heap = NULL;
 		goto put_heaps;
 	}
 
-	tbl.system_uncached_heap = dma_heap_find("qcom,system-uncached");
+	tbl.system_uncached_heap = dma_heap_find("system-uncached");
 	if (IS_ERR_OR_NULL(tbl.system_uncached_heap)) {
 		if (tbl.force_cache_allocs) {
 			/* optional, we anyway do not use uncached */
@@ -631,7 +629,8 @@ static int cam_mem_mgr_get_dma_heaps(void)
 			tbl.system_uncached_heap = NULL;
 		} else {
 			/* fatal, must need uncached heaps */
-			rc = PTR_ERR(tbl.system_uncached_heap);
+			rc = tbl.system_uncached_heap ?
+				PTR_ERR(tbl.system_uncached_heap) : -ENODEV;
 			CAM_ERR(CAM_MEM,
 				"qcom system-uncached heap not found, rc=%d",
 				rc);
@@ -644,15 +643,6 @@ static int cam_mem_mgr_get_dma_heaps(void)
 	if (IS_ERR_OR_NULL(tbl.ubwc_p_heap)) {
 		CAM_DBG(CAM_MEM, "qcom ubwcp heap not found, err=%d", PTR_ERR(tbl.ubwc_p_heap));
 		tbl.ubwc_p_heap = NULL;
-	}
-
-	tbl.secure_display_heap = dma_heap_find("qcom,display");
-	if (IS_ERR_OR_NULL(tbl.secure_display_heap)) {
-		rc = PTR_ERR(tbl.secure_display_heap);
-		CAM_ERR(CAM_MEM, "qcom,display heap not found, rc=%d",
-			rc);
-		tbl.secure_display_heap = NULL;
-		goto put_heaps;
 	}
 
 	tbl.camera_heap = dma_heap_find("qcom,camera");
@@ -702,10 +692,7 @@ static int cam_mem_util_get_dma_buf(size_t len,
 	struct timespec64 ts1, ts2;
 	long microsec = 0;
 	bool use_cached_heap = false;
-	struct mem_buf_lend_kernel_arg arg;
-	int vmids[CAM_MAX_VMIDS];
-	int perms[CAM_MAX_VMIDS];
-	int num_vmids = 0;
+	u32 secure_flags;
 
 	if (!buf) {
 		CAM_ERR(CAM_MEM, "Invalid params");
@@ -738,24 +725,13 @@ static int cam_mem_util_get_dma_buf(size_t len,
 	}
 
 	if (cam_flags & CAM_MEM_FLAG_PROTECTED_MODE) {
-		heap = tbl.secure_display_heap;
-
-		vmids[num_vmids] = VMID_CP_CAMERA;
-		perms[num_vmids] = PERM_READ | PERM_WRITE;
-		num_vmids++;
-
-		if (cam_flags & CAM_MEM_FLAG_CDSP_OUTPUT) {
-			CAM_DBG(CAM_MEM, "Secure mode CDSP flags");
-
-			vmids[num_vmids] = VMID_CP_CDSP;
-			perms[num_vmids] = PERM_READ | PERM_WRITE;
-			num_vmids++;
-		}
+		secure_flags = RENOIR_SECURE_FLAG | RENOIR_SECURE_CP_CAMERA;
+		if (cam_flags & CAM_MEM_FLAG_CDSP_OUTPUT)
+			secure_flags |= RENOIR_SECURE_CP_CDSP;
+		goto secure_alloc;
 	} else if (cam_flags & CAM_MEM_FLAG_EVA_NOPIXEL) {
-		heap = tbl.secure_display_heap;
-		vmids[num_vmids] = VMID_CP_NON_PIXEL;
-		perms[num_vmids] = PERM_READ | PERM_WRITE;
-		num_vmids++;
+		secure_flags = RENOIR_SECURE_FLAG | RENOIR_SECURE_CP_NON_PIXEL;
+		goto secure_alloc;
 	} else if (cam_flags & CAM_MEM_FLAG_UBWC_P_HEAP) {
 		if (!tbl.ubwc_p_heap) {
 			CAM_ERR(CAM_MEM, "ubwc-p heap is not available, can't allocate");
@@ -805,29 +781,8 @@ static int cam_mem_util_get_dma_buf(size_t len,
 		}
 	}
 
+allocated:
 	*i_ino = file_inode((*buf)->file)->i_ino;
-
-	if ((cam_flags & CAM_MEM_FLAG_PROTECTED_MODE) ||
-		(cam_flags & CAM_MEM_FLAG_EVA_NOPIXEL)) {
-		if (num_vmids >= CAM_MAX_VMIDS) {
-			CAM_ERR(CAM_MEM, "Insufficient array size for vmids %d", num_vmids);
-			rc = -EINVAL;
-			goto end;
-		}
-
-		arg.nr_acl_entries = num_vmids;
-		arg.vmids = vmids;
-		arg.perms = perms;
-
-		rc = mem_buf_lend(*buf, &arg);
-		if (rc) {
-			CAM_ERR(CAM_MEM,
-				"Failed in buf lend rc=%d, buf=%pK, vmids [0]=0x%x, [1]=0x%x, [2]=0x%x",
-				rc, *buf, vmids[0], vmids[1], vmids[2]);
-			goto end;
-		}
-	}
-
 	CAM_DBG(CAM_MEM, "Allocate success, len=%zu, *buf=%pK, i_ino=%lu", len, *buf, *i_ino);
 
 	if (g_cam_mem_mgr_debug.alloc_profile_enable) {
@@ -838,9 +793,15 @@ static int cam_mem_util_get_dma_buf(size_t len,
 	}
 
 	return rc;
-end:
-	dma_buf_put(*buf);
-	return rc;
+secure_alloc:
+	*buf = renoir_secure_alloc(RENOIR_SECURE_DISPLAY_HEAP, len,
+		secure_flags);
+	if (IS_ERR(*buf)) {
+		rc = PTR_ERR(*buf);
+		*buf = NULL;
+		return rc;
+	}
+	goto allocated;
 }
 #else
 
