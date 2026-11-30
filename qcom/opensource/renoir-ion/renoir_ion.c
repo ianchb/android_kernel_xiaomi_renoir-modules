@@ -446,7 +446,8 @@ static int ion_query_heap_data(struct ion_heap_data *info)
 	/* The 5.4 priority list exposes higher heap IDs first. */
 	for (id = 26; id-- > 0;) {
 		if (id == 25 || id == 0) {
-			strscpy(info[count].name, "system", sizeof(info[count].name));
+			strscpy(info[count].name, id ? "system" : "ion_system_heap",
+				sizeof(info[count].name));
 			info[count].heap_id = id;
 			info[count++].type = id ? ION_HEAP_TYPE_MSM_SYSTEM : ION_HEAP_TYPE_SYSTEM;
 			continue;
@@ -505,6 +506,8 @@ static struct dma_buf *ion_alloc_legacy(struct ion_allocation_data *data)
 		if (!name)
 			continue;
 		heap = dma_heap_find(name);
+		if (!heap && (id == 0 || id == 25) && (data->flags & ION_FLAG_CACHED))
+			heap = dma_heap_find("qcom,system");
 		if (!heap) {
 			dmabuf = ERR_PTR(-ENODEV);
 			continue;

@@ -487,7 +487,7 @@ free_buffer:
 }
 
 #ifdef RENOIR_SYSTEM_CACHED
-#define RENOIR_HEAP_NAME "system"
+#define RENOIR_HEAP_NAME "qcom,system"
 #define RENOIR_HEAP_UNCACHED false
 #define RENOIR_SYNC_NAME "renoir-dma-heap-cached-sync"
 #else

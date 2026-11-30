@@ -366,7 +366,7 @@ static int alloc_dma_mem(size_t size, u32 align, u32 flags,
 		flags |= SMEM_SECURE;
 		dbuf = renoir_secure_alloc(heap_id, size, RENOIR_SECURE_FLAG | secure_flag);
 	} else {
-		heap = dma_heap_find(flags & SMEM_CACHED ? "system" : "system-uncached");
+		heap = dma_heap_find(flags & SMEM_CACHED ? "qcom,system" : "system-uncached");
 		if (!heap)
 			return -ENODEV;
 		dbuf = dma_heap_buffer_alloc(heap, size, O_RDWR | O_CLOEXEC, 0);
