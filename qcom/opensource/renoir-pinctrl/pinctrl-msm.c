@@ -169,8 +169,13 @@ static int msm_gpio_mpm_wake_set(struct msm_pinctrl *pctrl,
 int msm_pinctrl_mpm_wake_set(struct platform_device *pdev,
 			    unsigned int gpio, bool enable)
 {
-	return msm_gpio_mpm_wake_set(platform_get_drvdata(pdev), gpio, enable);
+	struct msm_pinctrl *pctrl = platform_get_drvdata(pdev);
+
+	if (!pctrl)
+		return -EPROBE_DEFER;
+	return msm_gpio_mpm_wake_set(pctrl, gpio, enable);
 }
+EXPORT_SYMBOL_GPL(msm_pinctrl_mpm_wake_set);
 
 static int msm_pinmux_request(struct pinctrl_dev *pctldev, unsigned offset)
 {
