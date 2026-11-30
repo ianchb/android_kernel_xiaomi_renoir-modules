@@ -1,3 +1,7 @@
 ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
 obj-m += bcl_pmic5.o mi_thermal_interface.o
+obj-m += qcom_tsens.o qti_adc_tm7.o qti_qmi_sensor.o
+qcom_tsens-y := tsens/msm-tsens.o tsens/tsens2xxx.o
+qti_adc_tm7-y := adc-tm/adc-tm.o adc-tm/adc-tm-common.o adc-tm/adc-tm7.o
+qti_qmi_sensor-y := qmi/qmi_sensors.o qmi/thermal_sensor_service_v01.o
 CFLAGS_bcl_pmic5.o += -DCONFIG_IPC_LOGGING=1

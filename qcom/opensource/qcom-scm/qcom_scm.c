@@ -793,6 +793,23 @@ int qcom_scm_mem_protect_video_var(u32 cp_start, u32 cp_size,
 }
 EXPORT_SYMBOL(qcom_scm_mem_protect_video_var);
 
+int qcom_scm_renoir_tsens_reinit(void)
+{
+	const struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_TSENS,
+		.cmd = QCOM_SCM_TSENS_INIT_ID,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+	struct qcom_scm_res res = {};
+	int ret;
+
+	if (!qcom_scm_is_available())
+		return -EPROBE_DEFER;
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+	return ret ?: (res.result[0] ? -EIO : 0);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_renoir_tsens_reinit);
+
 int qcom_scm_renoir_mem_protect_video(u32 cp_start, u32 cp_size,
 				      u32 cp_nonpixel_start,
 				      u32 cp_nonpixel_size)
