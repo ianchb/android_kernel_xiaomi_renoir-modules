@@ -2337,11 +2337,11 @@ static int haptics_load_custom_effect(struct haptics_chip *chip,
 
 	play->effect = chip->custom_effect;
 	play->brake = NULL;
-	/*
-	 * make vibration intensity could changed larger, 0x4000
-	 * is computed by 0x7fff - 0x3fff
+	/* FF periodic magnitude is bipolar. FIFO samples carry the waveform,
+	 * so scale its peak voltage by the absolute magnitude of the request.
 	 */
-	play->vmax_mv = (magnitude - 0x3fff) * chip->custom_effect->vmax_mv / 0x4000;
+	play->vmax_mv = min(abs((int)magnitude), 0x7fff) *
+			chip->custom_effect->vmax_mv / 0x7fff;
 
 	rc = haptics_set_vmax_mv(chip, play->vmax_mv);
 	if (rc < 0)
@@ -2523,7 +2523,7 @@ static int haptics_upload_effect(struct input_dev *dev,
 		amplitude = tmp / 0x7fff;
 		dev_dbg(chip->dev, "upload constant effect, length = %dus, amplitude = %#x\n",
 				length_us, amplitude);
-		haptics_load_constant_effect(chip, amplitude);
+		rc = haptics_load_constant_effect(chip, amplitude);
 		if (rc < 0) {
 			dev_err(chip->dev, "set direct play failed, rc=%d\n",
 					rc);
