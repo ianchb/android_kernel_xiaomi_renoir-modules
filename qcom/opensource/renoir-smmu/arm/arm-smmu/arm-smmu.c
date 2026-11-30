@@ -1427,7 +1427,7 @@ static int arm_smmu_init_domain_context(struct iommu_domain *domain,
 					struct device *dev)
 {
 	int irq, start, ret = 0;
-	unsigned long ias, oas;
+	unsigned long ias, oas, quirks;
 	struct io_pgtable_ops *pgtbl_ops;
 	enum io_pgtable_fmt fmt;
 	struct arm_smmu_domain *smmu_domain = to_smmu_domain(domain);
@@ -1623,8 +1623,12 @@ static int arm_smmu_init_domain_context(struct iommu_domain *domain,
 			goto out_clear_smmu;
 	}
 
-	if (smmu_domain->pgtbl_quirks)
-		pgtbl_cfg->quirks |= smmu_domain->pgtbl_quirks;
+	/* The LLC hints describe outer-cache policy for non-coherent walks. */
+	quirks = smmu_domain->pgtbl_quirks;
+	if (pgtbl_cfg->coherent_walk)
+		quirks &= ~(IO_PGTABLE_QUIRK_ARM_OUTER_WBWA |
+			    IO_PGTABLE_QUIRK_QCOM_USE_LLC_NWA);
+	pgtbl_cfg->quirks |= quirks;
 
 	pgtbl_ops = qcom_alloc_io_pgtable_ops(fmt, pgtbl_info, smmu_domain);
 	if (!pgtbl_ops) {
