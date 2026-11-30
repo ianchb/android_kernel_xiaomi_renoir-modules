@@ -31,9 +31,6 @@
 #define CP_SEC_DISPLAY 17
 #define CP_CAMERA_PREVIEW 29
 #define CP_CDSP 42
-#define SECURE_PERM_READ BIT(0)
-#define SECURE_PERM_WRITE BIT(1)
-#define SECURE_PERM_EXEC BIT(2)
 
 struct secure_provider {
 	unsigned int id;
@@ -113,10 +110,10 @@ static int secure_assign(phys_addr_t address, size_t size, const u32 *source,
 static u32 secure_owner_perms(u32 vmid)
 {
 	if (vmid == CP_SEC_DISPLAY || (vmid == CP_CAMERA_PREVIEW && camera_preview_ro))
-		return SECURE_PERM_READ;
+		return QCOM_SCM_PERM_READ;
 	if (vmid == CP_CDSP)
-		return SECURE_PERM_READ | SECURE_PERM_WRITE | SECURE_PERM_EXEC;
-	return SECURE_PERM_READ | SECURE_PERM_WRITE;
+		return QCOM_SCM_PERM_READ | QCOM_SCM_PERM_WRITE | QCOM_SCM_PERM_EXEC;
+	return QCOM_SCM_PERM_READ | QCOM_SCM_PERM_WRITE;
 }
 
 static int secure_assign_buffer(phys_addr_t address, size_t size,
