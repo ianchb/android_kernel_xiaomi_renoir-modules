@@ -299,6 +299,11 @@ int32_t cam_csiphy_parse_dt_info(struct platform_device *pdev,
 		csiphy_dev->hw_version = CSIPHY_VERSION_V123;
 		csiphy_dev->is_divisor_32_comp = true;
 		csiphy_dev->clk_lane = 0;
+	} else if (of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v1.2.4")) {
+		csiphy_dev->ctrl_reg = &ctrl_reg_1_2_3;
+		csiphy_dev->hw_version = CSIPHY_VERSION_V124;
+		csiphy_dev->is_divisor_32_comp = true;
+		csiphy_dev->clk_lane = 0;
 	} else if (of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v2.1.0")) {
 		csiphy_dev->ctrl_reg = &ctrl_reg_2_1_0;
 		csiphy_dev->hw_version = CSIPHY_VERSION_V210;
@@ -366,8 +371,8 @@ int32_t cam_csiphy_parse_dt_info(struct platform_device *pdev,
 			csiphy_dev->csiphy_3p_clk[1] =
 				soc_info->clk[i];
 			continue;
-		} else if (!strcmp(soc_info->clk_name[i],
-				CAM_CSIPHY_RX_CLK_SRC)) {
+		} else if (!strcmp(soc_info->clk_name[i], CAM_CSIPHY_RX_CLK_SRC) ||
+			   !strcmp(soc_info->clk_name[i], "cphy_rx_clk_src")) {
 			csiphy_dev->rx_clk_src_idx = i;
 			continue;
 		}

@@ -1320,6 +1320,7 @@ int32_t cam_csiphy_config_dev(struct csiphy_device *csiphy_dev,
 	struct csiphy_reg_t *reg_array;
 	struct csiphy_reg_parms_t *csiphy_reg;
 	bool         is_3phase = false;
+	bool         rate_after_lanes = csiphy_dev->hw_version == CSIPHY_VERSION_V124;
 
 	csiphybase = csiphy_dev->soc_info.reg_map[0].mem_base;
 
@@ -1405,7 +1406,7 @@ int32_t cam_csiphy_config_dev(struct csiphy_device *csiphy_dev,
 	lane_enable = csiphy_dev->csiphy_info[index].lane_enable;
 
 
-	if (csiphy_dev->csiphy_info[index].csiphy_3phase) {
+	if (is_3phase && !rate_after_lanes) {
 		rc = cam_csiphy_cphy_data_rate_config(csiphy_dev, index, datarate_variant_idx);
 		if (rc) {
 			CAM_ERR(CAM_CSIPHY,
@@ -1445,6 +1446,13 @@ int32_t cam_csiphy_config_dev(struct csiphy_device *csiphy_dev,
 
 		if (reg_array[i].delay > 0)
 			usleep_range(reg_array[i].delay, reg_array[i].delay + 5);
+	}
+
+	/* The v1.2.4 C-PHY rate settings override the lane defaults. */
+	if (is_3phase && rate_after_lanes) {
+		rc = cam_csiphy_cphy_data_rate_config(csiphy_dev, index, datarate_variant_idx);
+		if (rc)
+			return rc;
 	}
 
 	if (csiphy_dev->preamble_enable)
