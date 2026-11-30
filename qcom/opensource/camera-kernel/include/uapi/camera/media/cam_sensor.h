@@ -920,7 +920,9 @@ struct cam_flash_set_on_off {
 	__u16    reserved;
 	__u32    led_current_ma[CAM_FLASH_MAX_LED_TRIGGERS];
 	__u64    time_on_duration_ns;
+#ifndef CAM_SHIMA_LEGACY_ABI
 	__u64    led_on_wait_time_ns;
+#endif
 } __attribute__((packed));
 
 /**
@@ -953,6 +955,9 @@ struct cam_flash_query_cap_info {
 	__u32    max_current_flash[CAM_FLASH_MAX_LED_TRIGGERS];
 	__u32    max_duration_flash[CAM_FLASH_MAX_LED_TRIGGERS];
 	__u32    max_current_torch[CAM_FLASH_MAX_LED_TRIGGERS];
+#ifdef CAM_SHIMA_LEGACY_ABI
+	__u32    flash_type;
+#endif
 } __attribute__ ((packed));
 
 /**

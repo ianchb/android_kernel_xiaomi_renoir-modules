@@ -1759,9 +1759,13 @@ int cam_flash_pmic_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 				flash_data->flash_active_time_ms =
 				(flash_operation_info->time_on_duration_ns)
 					/ 1000000;
+#ifdef CAM_SHIMA_LEGACY_ABI
+				flash_data->flash_on_wait_time_ms = 0;
+#else
 				flash_data->flash_on_wait_time_ms =
 				(flash_operation_info->led_on_wait_time_ns)
 					/ 1000000;
+#endif
 				CAM_DBG(CAM_FLASH,
 					"PRECISE FLASH: active wait tme:%llu duration: %llu",
 					flash_data->flash_on_wait_time_ms,

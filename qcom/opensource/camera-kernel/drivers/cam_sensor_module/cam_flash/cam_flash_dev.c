@@ -142,9 +142,21 @@ static int32_t cam_flash_driver_cmd(struct cam_flash_ctrl *fctrl,
 	}
 	case CAM_QUERY_CAP: {
 		struct cam_flash_query_cap_info flash_cap = {0};
+		size_t cap_size = sizeof(flash_cap);
 
 		CAM_DBG(CAM_FLASH, "CAM_QUERY_CAP_V1");
 		flash_cap.slot_info  = fctrl->soc_info.index;
+#ifdef CAM_SHIMA_LEGACY_ABI
+		flash_cap.flash_type = soc_private->flash_type;
+		/* The shorter Qualcomm V1 reply ends before flash_type. */
+		if (!cmd->size ||
+		    cmd->size == offsetof(struct cam_flash_query_cap_info, flash_type))
+			cap_size = offsetof(struct cam_flash_query_cap_info, flash_type);
+		else if (cmd->size < cap_size) {
+			rc = -EINVAL;
+			goto release_mutex;
+		}
+#endif
 		for (i = 0; i < fctrl->flash_num_sources; i++) {
 			flash_cap.max_current_flash[i] =
 				soc_private->flash_max_current[i];
@@ -157,7 +169,7 @@ static int32_t cam_flash_driver_cmd(struct cam_flash_ctrl *fctrl,
 				soc_private->torch_max_current[i];
 
 		if (copy_to_user(u64_to_user_ptr(cmd->handle),
-			&flash_cap, sizeof(struct cam_flash_query_cap_info))) {
+			&flash_cap, cap_size)) {
 			CAM_ERR(CAM_FLASH, "Failed Copy to User");
 			rc = -EFAULT;
 			goto release_mutex;
