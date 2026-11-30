@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Shima default QTEE shared buffer. Firmware registers one contiguous region. */
 #include <linux/dma-mapping.h>
+#include <linux/err.h>
 #include <linux/genalloc.h>
 #include <linux/module.h>
 #include <linux/slab.h>
@@ -92,6 +93,9 @@ EXPORT_SYMBOL_GPL(qtee_shmbridge_allocate_shm);
 
 void qtee_shmbridge_free_shm(struct qtee_shm *shm)
 {
+	if (IS_ERR_OR_NULL(shm) || !shm->vaddr)
+		return;
+
 	memzero_explicit(shm->vaddr, shm->size);
 	gen_pool_free(bridge.pool, (unsigned long)shm->vaddr, shm->size);
 	memset(shm, 0, sizeof(*shm));
