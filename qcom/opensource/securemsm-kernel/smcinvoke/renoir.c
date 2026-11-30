@@ -9,7 +9,7 @@
 
 /* SCM returns the response type, the object result and callback data
  * in that order. Supply the DMA address for both initial and callback
- * messages: a coherent pool's CPU mapping need not be in the linear map.
+ * messages. The registered DMA address also applies to callback replies.
  */
 int renoir_smcinvoke_call(u32 cmd, phys_addr_t in, size_t in_size,
 			 phys_addr_t out, size_t out_size, s32 *result,

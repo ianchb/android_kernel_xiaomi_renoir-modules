@@ -1450,8 +1450,17 @@ static int invoke_cmd_handler(int cmd, phys_addr_t in_paddr, size_t in_buf_len,
 	int ret = 0;
 
 #ifdef RENOIR_SMCINVOKE
+	if (legacy_smc_call) {
+		if (cmd != SMCINVOKE_CB_RSP_CMD)
+			qtee_shmbridge_flush_shm_buf(in_shm);
+		qtee_shmbridge_flush_shm_buf(out_shm);
+	}
 	ret = renoir_smcinvoke_call(cmd, in_paddr, in_buf_len, out_paddr,
 			out_buf_len, result, response_type, data);
+	if (legacy_smc_call) {
+		qtee_shmbridge_inv_shm_buf(in_shm);
+		qtee_shmbridge_inv_shm_buf(out_shm);
+	}
 #else
 	switch (cmd) {
 	case SMCINVOKE_INVOKE_CMD_LEGACY:

@@ -86,6 +86,7 @@ int qtee_shmbridge_allocate_shm(size_t size, struct qtee_shm *shm)
 	shm->vaddr = (void *)address;
 	shm->paddr = gen_pool_virt_to_phys(bridge.pool, address);
 	shm->size = size;
+	qtee_shmbridge_inv_shm_buf(shm);
 	memset(shm->vaddr, 0, shm->size);
 	return 0;
 }
@@ -96,7 +97,9 @@ void qtee_shmbridge_free_shm(struct qtee_shm *shm)
 	if (IS_ERR_OR_NULL(shm) || !shm->vaddr)
 		return;
 
+	qtee_shmbridge_inv_shm_buf(shm);
 	memzero_explicit(shm->vaddr, shm->size);
+	qtee_shmbridge_flush_shm_buf(shm);
 	gen_pool_free(bridge.pool, (unsigned long)shm->vaddr, shm->size);
 	memset(shm, 0, sizeof(*shm));
 	bridge_put();
@@ -130,12 +133,16 @@ static int shima_bridge_register(struct platform_device *pdev)
 	bridge.pool = gen_pool_create(PAGE_SHIFT, -1);
 	if (!bridge.pool)
 		return -ENOMEM;
-	bridge.base = dma_alloc_attrs(dev, bridge.size, &bridge.addr, GFP_KERNEL,
-				      DMA_ATTR_FORCE_CONTIGUOUS);
+	/* SMCInvoke 0x602 shares the normal cacheable CPU mapping with QTEE.
+	 * Non-snooping SCM clients use the DMA sync helpers on their ranges.
+	 */
+	bridge.base = dma_alloc_noncoherent(dev, bridge.size, &bridge.addr,
+					    DMA_BIDIRECTIONAL, GFP_KERNEL);
 	if (!bridge.base) {
 		ret = -ENOMEM;
 		goto destroy_pool;
 	}
+	dma_sync_single_for_device(dev, bridge.addr, bridge.size, DMA_BIDIRECTIONAL);
 	ret = gen_pool_add_virt(bridge.pool, (unsigned long)bridge.base, bridge.addr,
 				bridge.size, -1);
 	if (ret)
@@ -163,7 +170,7 @@ static int shima_bridge_register(struct platform_device *pdev)
 	return 0;
 
 free_dma:
-	dma_free_attrs(dev, bridge.size, bridge.base, bridge.addr, DMA_ATTR_FORCE_CONTIGUOUS);
+	dma_free_noncoherent(dev, bridge.size, bridge.base, bridge.addr, DMA_BIDIRECTIONAL);
 destroy_pool:
 	gen_pool_destroy(bridge.pool);
 	bridge.pool = NULL;
@@ -189,8 +196,8 @@ static int shima_bridge_unregister(struct platform_device *pdev)
 		return ret;
 	}
 	gen_pool_destroy(bridge.pool);
-	dma_free_attrs(bridge.dev, bridge.size, bridge.base, bridge.addr,
-		       DMA_ATTR_FORCE_CONTIGUOUS);
+	dma_free_noncoherent(bridge.dev, bridge.size, bridge.base, bridge.addr,
+			     DMA_BIDIRECTIONAL);
 	put_device(bridge.dev);
 	memset(&bridge, 0, sizeof(bridge));
 	return 0;
@@ -325,7 +332,16 @@ EXPORT_SYMBOL_GPL(qtee_shmbridge_deregister);
 
 void qtee_shmbridge_flush_shm_buf(struct qtee_shm *shm)
 {
-        /* The default pool is allocated with the coherent DMA API. */
-        dma_wmb();
+	if (shm && shm->vaddr)
+		dma_sync_single_for_device(bridge.dev, shm->paddr, shm->size,
+					   DMA_BIDIRECTIONAL);
 }
 EXPORT_SYMBOL_GPL(qtee_shmbridge_flush_shm_buf);
+
+void qtee_shmbridge_inv_shm_buf(struct qtee_shm *shm)
+{
+	if (shm && shm->vaddr)
+		dma_sync_single_for_cpu(bridge.dev, shm->paddr, shm->size,
+					DMA_BIDIRECTIONAL);
+}
+EXPORT_SYMBOL_GPL(qtee_shmbridge_inv_shm_buf);

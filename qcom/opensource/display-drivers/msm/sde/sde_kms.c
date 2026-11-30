@@ -348,7 +348,7 @@ static int _sde_kms_scm_call(struct sde_kms *sde_kms, int vmid)
 	}
 
 	if (qtee_en) {
-		dma_wmb();
+		qtee_shmbridge_flush_shm_buf(&shm);
 	} else {
 		ret = dma_coerce_mask_and_coherent(&dummy, DMA_BIT_MASK(64));
 		if (ret) {

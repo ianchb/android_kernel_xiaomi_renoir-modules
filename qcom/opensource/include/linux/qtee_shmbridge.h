@@ -16,6 +16,7 @@ int qtee_shmbridge_allocate_shm(size_t size, struct qtee_shm *shm);
 void qtee_shmbridge_free_shm(struct qtee_shm *shm);
 
 void qtee_shmbridge_flush_shm_buf(struct qtee_shm *shm);
+void qtee_shmbridge_inv_shm_buf(struct qtee_shm *shm);
 int qtee_shmbridge_query(phys_addr_t address);
 int qtee_shmbridge_register(phys_addr_t address, size_t size, u32 *vmids,
                           u32 *perms, u32 count, u32 tz_perm, u64 *handle);

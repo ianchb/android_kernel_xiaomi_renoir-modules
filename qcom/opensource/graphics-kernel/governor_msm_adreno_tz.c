@@ -229,7 +229,7 @@ static int tz_init_ca(struct device *dev,
 	phys_addr_t paddr;
 	u8 *tz_buf;
 	int ret;
-	struct qtee_shm shm;
+	struct qtee_shm shm = {};
 
 	/* Set data for TZ */
 	tz_ca_data[0] = priv->bin.ctxt_aware_target_pwrlevel;
@@ -252,12 +252,15 @@ static int tz_init_ca(struct device *dev,
 	memcpy(tz_buf, tz_ca_data, sizeof(tz_ca_data));
 	/* Ensure memcpy completes execution */
 	mb();
-	dma_sync_single_for_device(dev, paddr,
-		PAGE_ALIGN(sizeof(tz_ca_data)), DMA_BIDIRECTIONAL);
+	if (shm.vaddr)
+		qtee_shmbridge_flush_shm_buf(&shm);
+	else
+		dma_sync_single_for_device(dev, paddr,
+			PAGE_ALIGN(sizeof(tz_ca_data)), DMA_BIDIRECTIONAL);
 
 	ret = qcom_scm_dcvs_init_ca_v2(paddr, sizeof(tz_ca_data));
 
-	if (!qtee_shmbridge_is_enabled())
+	if (!shm.vaddr)
 		kfree_sensitive(tz_buf);
 	else
 		qtee_shmbridge_free_shm(&shm);
@@ -274,7 +277,7 @@ static int tz_init(struct device *dev, struct devfreq_msm_adreno_tz_data *priv,
 
 	if (qcom_scm_dcvs_core_available()) {
 		u8 *tz_buf;
-		struct qtee_shm shm;
+		struct qtee_shm shm = {};
 
 		if (!qtee_shmbridge_is_enabled()) {
 			tz_buf = kzalloc(PAGE_ALIGN(size_pwrlevels),
@@ -294,13 +297,16 @@ static int tz_init(struct device *dev, struct devfreq_msm_adreno_tz_data *priv,
 		memcpy(tz_buf, tz_pwrlevels, size_pwrlevels);
 		/* Ensure memcpy completes execution */
 		mb();
-		dma_sync_single_for_device(dev, paddr,
-			PAGE_ALIGN(size_pwrlevels), DMA_BIDIRECTIONAL);
+		if (shm.vaddr)
+			qtee_shmbridge_flush_shm_buf(&shm);
+		else
+			dma_sync_single_for_device(dev, paddr,
+				PAGE_ALIGN(size_pwrlevels), DMA_BIDIRECTIONAL);
 
 		ret = qcom_scm_dcvs_init_v2(paddr, size_pwrlevels, version);
 		if (!ret)
 			priv->is_64 = true;
-		if (!qtee_shmbridge_is_enabled())
+		if (!shm.vaddr)
 			kfree_sensitive(tz_buf);
 		else
 			qtee_shmbridge_free_shm(&shm);

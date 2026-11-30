@@ -7158,7 +7158,7 @@ static int qseecom_mdtp_cipher_dip(void __user *argp)
 		}
 
 		/* Copy the output buffer from kernel space to userspace */
-		qtee_shmbridge_flush_shm_buf(&shmout);
+		qtee_shmbridge_inv_shm_buf(&shmout);
 		K_COPY_TO_USER(ret, (void __user *)req.out_buf, tzbufout, req.out_buf_size);
 		if (ret) {
 			pr_err("copy_to_user failed, ret=%d\n", ret);

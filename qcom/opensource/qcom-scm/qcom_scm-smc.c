@@ -136,7 +136,7 @@ int __scm_smc_call(struct device *dev, const struct qcom_scm_desc *desc,
 		}
 
 		if (shm.vaddr) {
-			dma_wmb();
+			qtee_shmbridge_flush_shm_buf(&shm);
 			args_phys = shm.paddr;
 		} else {
 			args_phys = dma_map_single(dev, args_virt, alloc_len, DMA_TO_DEVICE);
