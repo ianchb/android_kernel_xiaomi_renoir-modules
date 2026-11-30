@@ -274,6 +274,8 @@ fail_cmd:
 	return ret;
 }
 
+static int msm_noirq_finish_stop(struct snd_pcm_substream *substream);
+
 static int msm_pcm_hw_params(struct snd_pcm_substream *substream,
 				struct snd_pcm_hw_params *params)
 
@@ -296,6 +298,9 @@ static int msm_pcm_hw_params(struct snd_pcm_substream *substream,
 	bool use_default_chmap = true;
 	char *chmap = NULL;
 
+	ret = msm_noirq_finish_stop(substream);
+	if (ret)
+		return ret;
 	if (!component) {
 		pr_err("%s: component is NULL\n", __func__);
 		return -EINVAL;
@@ -414,13 +419,46 @@ static int msm_pcm_hw_params(struct snd_pcm_substream *substream,
 	return 0;
 }
 
+enum noirq_stop_state {
+	NOIRQ_FLUSH_PENDING,
+	NOIRQ_RETRY_PAUSE,
+};
+
+/* Only the trigger is atomic. Wait for the DSP before the pull/push buffer
+ * is prepared again or freed, in ALSA's sleepable sync_stop callback.
+ */
+static int msm_noirq_finish_stop(struct snd_pcm_substream *substream)
+{
+	struct msm_audio *prtd = substream->runtime->private_data;
+	struct audio_buffer *buf;
+	int dir, ret;
+
+	if (!prtd || !test_bit(NOIRQ_FLUSH_PENDING, &prtd->cmd_pending))
+		return 0;
+	if (test_bit(NOIRQ_RETRY_PAUSE, &prtd->cmd_pending)) {
+		ret = q6asm_cmd(prtd->audio_client, CMD_PAUSE);
+		if (ret)
+			return ret;
+		clear_bit(NOIRQ_RETRY_PAUSE, &prtd->cmd_pending);
+	}
+	ret = q6asm_cmd(prtd->audio_client, CMD_FLUSH);
+	if (ret)
+		return ret;
+	dir = substream->stream == SNDRV_PCM_STREAM_PLAYBACK ? IN : OUT;
+	buf = q6asm_shared_io_buf(prtd->audio_client, dir);
+	if (!buf || !buf->data)
+		return -EINVAL;
+	memset(buf->data, 0, buf->actual_size);
+	clear_bit(NOIRQ_FLUSH_PENDING, &prtd->cmd_pending);
+	return 0;
+}
+
 static int msm_pcm_trigger(struct snd_pcm_substream *substream, int cmd)
 {
 	int ret = 0;
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct msm_audio *prtd = runtime->private_data;
 	int dir = (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) ? 0 : 1;
-	struct audio_buffer *buf;
 
 	switch (cmd) {
 	case SNDRV_PCM_TRIGGER_START:
@@ -428,7 +466,9 @@ static int msm_pcm_trigger(struct snd_pcm_substream *substream, int cmd)
 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
 		pr_debug("%s: %s Trigger start\n", __func__,
 			 dir == 0 ? "P" : "C");
-		ret = q6asm_run(prtd->audio_client, 0, 0, 0);
+		if (test_bit(NOIRQ_FLUSH_PENDING, &prtd->cmd_pending))
+			return -EIO;
+		ret = q6asm_run_nowait(prtd->audio_client, 0, 0, 0);
 		if (ret)
 			break;
 		atomic_set(&prtd->start, 1);
@@ -436,15 +476,10 @@ static int msm_pcm_trigger(struct snd_pcm_substream *substream, int cmd)
 	case SNDRV_PCM_TRIGGER_STOP:
 		pr_debug("%s: SNDRV_PCM_TRIGGER_STOP\n", __func__);
 		atomic_set(&prtd->start, 0);
-		q6asm_cmd(prtd->audio_client, CMD_PAUSE);
-		q6asm_cmd(prtd->audio_client, CMD_FLUSH);
-		buf = q6asm_shared_io_buf(prtd->audio_client, dir);
-		if (buf == NULL) {
-			pr_err("%s: shared IO buffer is null\n", __func__);
-			ret = -EINVAL;
-			break;
-		}
-		memset(buf->data, 0, buf->actual_size);
+		set_bit(NOIRQ_FLUSH_PENDING, &prtd->cmd_pending);
+		ret = q6asm_cmd_nowait(prtd->audio_client, CMD_PAUSE);
+		if (ret)
+			set_bit(NOIRQ_RETRY_PAUSE, &prtd->cmd_pending);
 		break;
 	case SNDRV_PCM_TRIGGER_SUSPEND:
 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
@@ -635,6 +670,9 @@ static int msm_pcm_prepare(struct snd_pcm_substream *substream)
 	if (!prtd || !prtd->mmap_flag)
 		return -EIO;
 
+	rc = msm_noirq_finish_stop(substream);
+	if (rc)
+		return rc;
 	if (prtd->audio_client) {
 		rc = q6asm_set_softvolume_v2(prtd->audio_client,
 						&softvol, SOFT_VOLUME_INSTANCE_1);
@@ -1360,7 +1398,6 @@ static int msm_pcm_add_hwdep_dev(struct snd_soc_pcm_runtime *runtime)
 static int msm_asoc_pcm_new(struct snd_soc_pcm_runtime *rtd)
 {
 	struct snd_card *card = rtd->card->snd_card;
-	struct snd_pcm *pcm = rtd->pcm;
 	int ret;
 
 	pr_debug("%s , register new control\n", __func__);
@@ -1396,7 +1433,6 @@ static int msm_asoc_pcm_new(struct snd_soc_pcm_runtime *rtd)
 	ret = msm_pcm_add_hwdep_dev(rtd);
 	if (ret)
 		pr_err("%s: Could not add hw dep node\n", __func__);
-	pcm->nonatomic = true;
 
 	return ret;
 }
@@ -1438,6 +1474,12 @@ static int renoir_component_trigger(struct snd_soc_component *component,
 	return msm_pcm_trigger(substream, cmd);
 }
 
+static int renoir_component_sync_stop(struct snd_soc_component *component,
+				     struct snd_pcm_substream *substream)
+{
+	return msm_noirq_finish_stop(substream);
+}
+
 static snd_pcm_uframes_t renoir_component_pointer(struct snd_soc_component *component,
 		struct snd_pcm_substream *substream)
 {
@@ -1471,6 +1513,7 @@ static struct snd_soc_component_driver msm_soc_component = {
 	.hw_params	= renoir_component_hw_params,
 	.ioctl	= renoir_component_ioctl,
 	.trigger	= renoir_component_trigger,
+	.sync_stop	= renoir_component_sync_stop,
 	.pointer	= renoir_component_pointer,
 	.mmap	= renoir_component_mmap,
 	.close	= renoir_component_close,
