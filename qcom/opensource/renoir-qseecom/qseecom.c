@@ -49,6 +49,7 @@
 #include <linux/of_reserved_mem.h>
 #include <linux/qtee_shmbridge.h>
 #include <linux/renoir_ion.h>
+#include <linux/renoir_secure_heap.h>
 #if IS_ENABLED(CONFIG_QTI_CRYPTO_FDE)
 #include "crypto-qti-common.h"
 #else
@@ -1341,7 +1342,39 @@ exit:
 static int qseecom_create_bridge_for_secbuf(int ion_fd, struct dma_buf *dmabuf,
                                           struct sg_table *sgt)
 {
-        return renoir_ion_ensure_bridge(dmabuf);
+	phys_addr_t phys;
+	size_t size;
+	u32 vmids[16];
+	u32 perms[16];
+	u64 handle = 0;
+	int count, ret;
+
+	if (!qtee_shmbridge_is_enabled())
+		return 0;
+	if (!sgt || !sgt->sgl || sgt->nents != 1)
+		return 0;
+
+	phys = sg_phys(sgt->sgl);
+	size = sgt->sgl->length;
+	ret = qtee_shmbridge_query(phys);
+	if (ret == -EEXIST)
+		return 0;
+
+	count = renoir_secure_buffer_vmperms(dmabuf, vmids, perms,
+						 ARRAY_SIZE(vmids));
+	if (count >= 0) {
+		ret = qtee_shmbridge_register(phys, size, vmids, perms, count,
+						PERM_READ | PERM_WRITE, &handle);
+		if (!ret || ret == -EEXIST)
+			return 0;
+		return ret;
+	}
+	if (count != -EOPNOTSUPP)
+		return count;
+
+	/* Ordinary legacy ION buffers do not need a per-buffer secure bridge. */
+	ret = renoir_ion_ensure_bridge(dmabuf);
+	return ret == -ENODEV ? 0 : ret;
 }
 
 static int qseecom_dmabuf_map(int ion_fd, struct sg_table **sgt,

@@ -9,6 +9,10 @@
 #define pr_fmt(fmt) "QSEECOM: %s: " fmt, __func__
 
 #include <linux/kernel.h>
+#include <linux/qcom_scm.h>
+#define VMID_HLOS QCOM_SCM_VMID_HLOS
+#define PERM_READ QCOM_SCM_PERM_READ
+#define PERM_WRITE QCOM_SCM_PERM_WRITE
 #include <linux/slab.h>
 #include <linux/module.h>
 #include <linux/fs.h>
@@ -22,8 +26,6 @@
 #include <linux/mutex.h>
 #include <linux/io.h>
 #include <linux/dma-buf.h>
-#include <linux/ion.h>
-#include <linux/msm_ion.h>
 #include <linux/types.h>
 #include <linux/clk.h>
 #include <linux/qseecom.h>
@@ -46,9 +48,10 @@
 #include <linux/interconnect.h>
 #include <linux/of_reserved_mem.h>
 #include <linux/qtee_shmbridge.h>
-#include <linux/mem-buf.h>
+#include <linux/renoir_ion.h>
+#include <linux/renoir_secure_heap.h>
 #if IS_ENABLED(CONFIG_QTI_CRYPTO_FDE)
-#include <linux/crypto-qti-common.h>
+#include "crypto-qti-common.h"
 #else
 #include "ice.h"
 #endif
@@ -1336,74 +1339,21 @@ exit:
 	return ret;
 }
 
-static int qseecom_destroy_bridge_callback(void *dtor_data)
+static int qseecom_create_bridge_for_secbuf(struct dma_buf *dmabuf,
+					   struct sg_table *sgt)
 {
-	int ret = 0;
-	uint64_t handle = (uint64_t)dtor_data;
+	int ret;
 
-	pr_debug("to destroy shm bridge %lld\n", handle);
-	ret = qtee_shmbridge_deregister(handle);
-	if (ret) {
-		pr_err("failed to destroy shm bridge %lld\n", handle);
+	if (!qtee_shmbridge_is_enabled() || sgt->nents != 1)
+		return 0;
+
+	ret = renoir_secure_buffer_bridge(dmabuf, sgt);
+	if (ret != -EOPNOTSUPP)
 		return ret;
-	}
-	return ret;
-}
 
-static int qseecom_create_bridge_for_secbuf(int ion_fd, struct dma_buf *dmabuf,
-				struct sg_table *sgt)
-{
-	int ret = 0;
-	phys_addr_t phys;
-	size_t size = 0;
-	uint64_t handle = 0;
-	int tz_perm = PERM_READ|PERM_WRITE;
-	uint32_t *vmid_list;
-	uint32_t *perms_list;
-	uint32_t nelems = 0;
-	struct scatterlist *sg = sgt->sgl;
-
-	if (!qtee_shmbridge_is_enabled())
-		return 0;
-
-	phys = sg_phys(sg);
-	size = sg->length;
-
-	ret = qtee_shmbridge_query(phys);
-	if (ret) {
-		pr_debug("bridge exists\n");
-		return 0;
-	}
-
-	if (mem_buf_dma_buf_exclusive_owner(dmabuf) || (sgt->nents != 1)) {
-		pr_debug("just create bridge for contiguous secure buf\n");
-		return 0;
-	}
-
-	ret = mem_buf_dma_buf_copy_vmperm(dmabuf, (int **)&vmid_list,
-		(int **)&perms_list, (int *)&nelems);
-	if (ret) {
-		pr_err("mem_buf_dma_buf_copy_vmperm failure, err=%d\n", ret);
-		return ret;
-	}
-
-	ret = qtee_shmbridge_register(phys, size, vmid_list, perms_list, nelems,
-				      tz_perm, &handle);
-
-	if (ret && ret != -EEXIST) {
-		pr_err("creation of shm bridge failed with ret: %d\n",
-		       ret);
-		goto exit;
-	}
-
-	pr_debug("created shm bridge %lld\n", handle);
-	mem_buf_dma_buf_set_destructor(dmabuf, qseecom_destroy_bridge_callback,
-			       (void *)handle);
-
-exit:
-	kfree(perms_list);
-	kfree(vmid_list);
-	return ret;
+	/* Legacy ION carveouts have a bridge owned by the heap. */
+	ret = renoir_ion_ensure_bridge(dmabuf);
+	return ret == -ENODEV ? 0 : ret;
 }
 
 static int qseecom_dmabuf_map(int ion_fd, struct sg_table **sgt,
@@ -1437,7 +1387,7 @@ static int qseecom_dmabuf_map(int ion_fd, struct sg_table **sgt,
 		goto err_detach;
 	}
 
-	ret = qseecom_create_bridge_for_secbuf(ion_fd, new_dma_buf, new_sgt);
+	ret = qseecom_create_bridge_for_secbuf(new_dma_buf, new_sgt);
 	if (ret) {
 		pr_err("failed to create bridge for fd %d\n", ion_fd);
 		goto err_unmap_attachment;
@@ -1842,7 +1792,9 @@ static int __qseecom_unregister_listener_kthread_func(void *data)
 		wait_event_interruptible(
 			qseecom.unregister_lsnr_kthread_wq,
 			atomic_read(&qseecom.unregister_lsnr_kthread_state)
-				== LSNR_UNREG_KT_WAKEUP);
+				== LSNR_UNREG_KT_WAKEUP || kthread_should_stop());
+		if (kthread_should_stop())
+			break;
 		pr_debug("kthread to unregister listener is called %d\n",
 			atomic_read(&qseecom.unregister_lsnr_kthread_state));
 		__qseecom_processing_pending_lsnr_unregister();
@@ -2307,7 +2259,7 @@ err_resp:
 			send_data_rsp.status = status;
 			if (table) {
 				send_data_rsp.sglistinfo_ptr =
-					(uint32_t)virt_to_phys(table);
+					(uint32_t)ptr_svc->sglistinfo_shm.paddr;
 				send_data_rsp.sglistinfo_len =
 					SGLISTINFO_TABLE_SIZE;
 				qtee_shmbridge_flush_shm_buf(
@@ -2320,7 +2272,7 @@ err_resp:
 			send_data_rsp_64bit.status = status;
 			if (table) {
 				send_data_rsp_64bit.sglistinfo_ptr =
-					virt_to_phys(table);
+					ptr_svc->sglistinfo_shm.paddr;
 				send_data_rsp_64bit.sglistinfo_len =
 					SGLISTINFO_TABLE_SIZE;
 				qtee_shmbridge_flush_shm_buf(
@@ -2632,7 +2584,7 @@ err_resp:
 			send_data_rsp.status = status;
 			if (table) {
 				send_data_rsp.sglistinfo_ptr =
-					(uint32_t)virt_to_phys(table);
+					(uint32_t)ptr_svc->sglistinfo_shm.paddr;
 				send_data_rsp.sglistinfo_len =
 						SGLISTINFO_TABLE_SIZE;
 				qtee_shmbridge_flush_shm_buf(
@@ -2645,7 +2597,7 @@ err_resp:
 			send_data_rsp_64bit.status = status;
 			if (table) {
 				send_data_rsp_64bit.sglistinfo_ptr =
-					virt_to_phys(table);
+					ptr_svc->sglistinfo_shm.paddr;
 				send_data_rsp_64bit.sglistinfo_len =
 					SGLISTINFO_TABLE_SIZE;
 				qtee_shmbridge_flush_shm_buf(
@@ -3364,7 +3316,9 @@ static int __qseecom_unload_app_kthread_func(void *data)
 		wait_event_interruptible(
 			qseecom.unload_app_kthread_wq,
 			atomic_read(&qseecom.unload_app_kthread_state)
-				== UNLOAD_APP_KT_WAKEUP);
+				== UNLOAD_APP_KT_WAKEUP || kthread_should_stop());
+		if (kthread_should_stop())
+			break;
 		pr_debug("kthread to unload app is called, state %d\n",
 			atomic_read(&qseecom.unload_app_kthread_state));
 		__qseecom_processing_pending_unload_app();
@@ -7216,7 +7170,7 @@ static int qseecom_mdtp_cipher_dip(void __user *argp)
 		}
 
 		/* Copy the output buffer from kernel space to userspace */
-		qtee_shmbridge_flush_shm_buf(&shmout);
+		qtee_shmbridge_inv_shm_buf(&shmout);
 		K_COPY_TO_USER(ret, (void __user *)req.out_buf, tzbufout, req.out_buf_size);
 		if (ret) {
 			pr_err("copy_to_user failed, ret=%d\n", ret);
@@ -7495,7 +7449,6 @@ static int __qseecom_qteec_issue_cmd(struct qseecom_dev_handle *data,
 	uint32_t reqd_len_sb_in = 0;
 	void *cmd_buf = NULL;
 	size_t cmd_len;
-	struct sglist_info *table = data->sglistinfo_ptr;
 	void *req_ptr = NULL;
 	void *resp_ptr = NULL;
 
@@ -7550,7 +7503,7 @@ static int __qseecom_qteec_issue_cmd(struct qseecom_dev_handle *data,
 		ireq.resp_ptr = (uint32_t)__qseecom_uvirt_to_kphys(data,
 						(uintptr_t)resp_ptr);
 		ireq.resp_len = req->resp_len;
-		ireq.sglistinfo_ptr = (uint32_t)virt_to_phys(table);
+		ireq.sglistinfo_ptr = (uint32_t)data->sglistinfo_shm.paddr;
 		ireq.sglistinfo_len = SGLISTINFO_TABLE_SIZE;
 		qtee_shmbridge_flush_shm_buf(&data->sglistinfo_shm);
 		cmd_buf = (void *)&ireq;
@@ -7575,7 +7528,7 @@ static int __qseecom_qteec_issue_cmd(struct qseecom_dev_handle *data,
 				ireq_64bit.resp_ptr, ireq_64bit.resp_len);
 			return -EFAULT;
 		}
-		ireq_64bit.sglistinfo_ptr = (uint64_t)virt_to_phys(table);
+		ireq_64bit.sglistinfo_ptr = (uint64_t)data->sglistinfo_shm.paddr;
 		ireq_64bit.sglistinfo_len = SGLISTINFO_TABLE_SIZE;
 		qtee_shmbridge_flush_shm_buf(&data->sglistinfo_shm);
 		cmd_buf = (void *)&ireq_64bit;
@@ -7691,7 +7644,6 @@ static int qseecom_qteec_invoke_modfd_cmd(struct qseecom_dev_handle *data,
 	uint32_t reqd_len_sb_in = 0;
 	void *cmd_buf = NULL;
 	size_t cmd_len;
-	struct sglist_info *table = data->sglistinfo_ptr;
 	void *req_ptr = NULL;
 	void *resp_ptr = NULL;
 
@@ -7755,7 +7707,7 @@ static int qseecom_qteec_invoke_modfd_cmd(struct qseecom_dev_handle *data,
 		ireq.resp_len = req.resp_len;
 		cmd_buf = (void *)&ireq;
 		cmd_len = sizeof(struct qseecom_qteec_ireq);
-		ireq.sglistinfo_ptr = (uint32_t)virt_to_phys(table);
+		ireq.sglistinfo_ptr = (uint32_t)data->sglistinfo_shm.paddr;
 		ireq.sglistinfo_len = SGLISTINFO_TABLE_SIZE;
 		qtee_shmbridge_flush_shm_buf(&data->sglistinfo_shm);
 	} else {
@@ -7768,7 +7720,7 @@ static int qseecom_qteec_invoke_modfd_cmd(struct qseecom_dev_handle *data,
 		ireq_64bit.resp_len = req.resp_len;
 		cmd_buf = (void *)&ireq_64bit;
 		cmd_len = sizeof(struct qseecom_qteec_64bit_ireq);
-		ireq_64bit.sglistinfo_ptr = (uint64_t)virt_to_phys(table);
+		ireq_64bit.sglistinfo_ptr = (uint64_t)data->sglistinfo_shm.paddr;
 		ireq_64bit.sglistinfo_len = SGLISTINFO_TABLE_SIZE;
 		qtee_shmbridge_flush_shm_buf(&data->sglistinfo_shm);
 	}
@@ -9738,7 +9690,7 @@ static int qseecom_init_dev(struct platform_device *pdev)
 		goto exit_unreg_chrdev_region;
 	}
 	qseecom.dev = &pdev->dev;
-	rc = dma_set_mask(qseecom.dev, DMA_BIT_MASK(64));
+	rc = dma_set_mask(qseecom.dev, ~0ULL);
 	if (rc) {
 		pr_err("qseecom failed to set dma mask %d\n", rc);
 		goto exit_del_cdev;
@@ -9751,7 +9703,7 @@ static int qseecom_init_dev(struct platform_device *pdev)
 			goto exit_del_cdev;
 		}
 	}
-	dma_set_max_seg_size(qseecom.dev, DMA_BIT_MASK(32));
+	dma_set_max_seg_size(qseecom.dev, U32_MAX);
 	rc = of_reserved_mem_device_init_by_idx(&pdev->dev,
 					(&pdev->dev)->of_node, 0);
 	if (rc) {
@@ -9930,19 +9882,20 @@ static int qseecom_register_heap_shmbridge(struct platform_device *pdev,
 
 	node = of_parse_phandle(pdev->dev.of_node, heap_mem_region_name, 0);
 	if (!node) {
-		pr_err("unable to parse memory-region of heap %d\n", heap_mem_region_name);
+		pr_err("unable to parse memory-region of heap %s\n", heap_mem_region_name);
 		return -EINVAL;
 	}
 	rmem = of_reserved_mem_lookup(node);
+	of_node_put(node);
 	if (!rmem) {
-		pr_err("unable to acquire memory-region of heap %d\n", heap_mem_region_name);
+		pr_err("unable to acquire memory-region of heap %s\n", heap_mem_region_name);
 		return -EINVAL;
 	}
 
 	heap_pa = rmem->base;
 	heap_size = (size_t)rmem->size;
 
-	pr_debug("get heap %d info: shmbridge created\n", heap_mem_region_name);
+	pr_debug("get heap %s info: shmbridge created\n", heap_mem_region_name);
 	return qtee_shmbridge_register(heap_pa,
 			heap_size, ns_vmids, ns_vm_perms, 1,
 			PERM_READ | PERM_WRITE, handle);
@@ -9951,8 +9904,10 @@ static int qseecom_register_heap_shmbridge(struct platform_device *pdev,
 static int qseecom_register_shmbridge(struct platform_device *pdev)
 {
 	int ret = 0;
+	if (!qtee_shmbridge_is_ready())
+		return -EPROBE_DEFER;
 	if (!qtee_shmbridge_is_enabled())
-		return 0; 
+		return 0;
 	ret = qseecom_register_heap_shmbridge(pdev, "qseecom_ta_mem",
 					&qseecom.ta_bridge_handle);
 	if (ret)

@@ -10,6 +10,8 @@
 #include <linux/highmem.h>
 #include <linux/mm.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
+#include <linux/qtee_shmbridge.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/of_reserved_mem.h>
@@ -43,7 +45,11 @@ struct secure_provider {
 };
 static struct secure_provider providers[] = {{.id = 10}, {.id = 11}, {.id = 15}};
 
+static DEFINE_MUTEX(secure_bridge_lock);
+
 struct secure_buffer {
+	u64 bridge_handle;
+	bool bridge_registered;
 	struct sg_table table;
 	struct page **pages;
 	unsigned int npages;
@@ -172,6 +178,38 @@ int renoir_secure_buffer_vmperms(struct dma_buf *dmabuf, u32 *owners,
 	return buffer->owner_count;
 }
 EXPORT_SYMBOL_GPL(renoir_secure_buffer_vmperms);
+
+int renoir_secure_buffer_bridge(struct dma_buf *dmabuf, struct sg_table *sgt)
+{
+	struct secure_buffer *buffer;
+	phys_addr_t phys;
+	int ret = 0;
+
+	if (dmabuf->ops != &secure_ops)
+		return -EOPNOTSUPP;
+
+	buffer = dmabuf->priv;
+	/* Only bridge a complete, physically contiguous protected allocation. */
+	if (buffer->table.orig_nents != 1 || sgt->orig_nents != 1 ||
+	    (buffer->owner_count == 1 && buffer->owners[0] == HLOS))
+		return 0;
+
+	phys = sg_phys(buffer->table.sgl);
+	mutex_lock(&secure_bridge_lock);
+	if (!buffer->bridge_registered && !qtee_shmbridge_query(phys)) {
+		ret = qtee_shmbridge_register(phys, buffer->table.sgl->length,
+					      buffer->owners, buffer->perms,
+					      buffer->owner_count, QCOM_SCM_PERM_RW,
+					      &buffer->bridge_handle);
+		if (!ret)
+			buffer->bridge_registered = true;
+		else if (ret == -EEXIST)
+			ret = 0;
+	}
+	mutex_unlock(&secure_bridge_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(renoir_secure_buffer_bridge);
 
 /* Route using exporter-owned metadata, never private DMA-BUF layouts. */
 int renoir_buffer_display_domain(struct dma_buf *dmabuf)
@@ -310,6 +348,13 @@ static int secure_reclaim(struct secure_buffer *buffer, unsigned int count)
 static void secure_release(struct dma_buf *dmabuf)
 {
 	struct secure_buffer *buffer = dmabuf->priv;
+
+	if (buffer->bridge_registered &&
+	    qtee_shmbridge_deregister(buffer->bridge_handle)) {
+		pr_err("renoir secure heap: quarantined %zu bytes after bridge removal failure\n",
+		       buffer->size);
+		return;
+	}
 
 	if (secure_reclaim(buffer, buffer->table.orig_nents)) {
 		/* Keep all backing pages allocated if firmware ownership is uncertain. */
