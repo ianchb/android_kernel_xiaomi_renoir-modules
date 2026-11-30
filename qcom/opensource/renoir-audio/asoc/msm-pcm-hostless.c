@@ -17,10 +17,20 @@
 static int msm_pcm_hostless_prepare(struct snd_soc_component *component,
 				    struct snd_pcm_substream *substream)
 {
-	if (!substream) {
+	struct snd_soc_pcm_runtime *rtd;
+
+	if (!substream || !substream->runtime) {
 		pr_err("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
+	rtd = asoc_substream_to_rtd(substream);
+	/* The DSP supplies playback samples on these links. ALSA's free-running
+	 * mode allows START after PREPARE without a userspace write.
+	 */
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK &&
+	    renoir_no_host_stream(rtd->dai_link->stream_name))
+		substream->runtime->stop_threshold = substream->runtime->boundary;
+
 	if (cpu_latency_qos_request_active(&substream->latency_pm_qos_req))
 		cpu_latency_qos_remove_request(&substream->latency_pm_qos_req);
 	return 0;
