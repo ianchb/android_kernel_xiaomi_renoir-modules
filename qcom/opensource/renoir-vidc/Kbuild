@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+subdir-ccflags-y += -I$(src)/include -I$(src)/include/uapi -I$(RENOIR_VENDOR_INCLUDE)
+subdir-ccflags-y += -DCONFIG_MSM_VIDC_V4L2=1 -DCONFIG_QCOM_SCM_MODULE=1
+subdir-ccflags-y += -DCONFIG_QCOM_MDT_LOADER_MODULE=1 -DCONFIG_QCOM_SMEM_MODULE=1
+ccflags-y += -I$(RENOIR_VENDOR_INCLUDE) -DCONFIG_QCOM_MDT_LOADER_MODULE=1
+obj-m += shima_venus_pas.o
+obj-m += msm/

@@ -35,6 +35,9 @@ struct qcom_scm_ipa_region {
 int qcom_scm_ipa_unlock(const struct qcom_scm_ipa_region *regions,
 			unsigned int count);
 int qcom_scm_get_sec_dump_state(u32 *state);
+int qcom_scm_renoir_mem_protect_video(u32 cp_start, u32 cp_size,
+				       u32 cp_nonpixel_start,
+				       u32 cp_nonpixel_size);
 
 int qcom_scm_smmu_notify_secure_lut(u64 dev_id, bool secure);
 int qcom_scm_camera_protect_phy_lanes(bool protect, u64 regmask);
