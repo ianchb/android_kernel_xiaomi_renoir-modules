@@ -15,6 +15,7 @@
 #include <linux/pm_opp.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
+#include <linux/renoir_cpufreq.h>
 
 #define LUT_MAX_ENTRIES			40U
 #define LUT_SRC				GENMASK(31, 30)
@@ -56,6 +57,57 @@ struct qcom_cpufreq_data {
 };
 
 static unsigned long cpu_hw_rate, xo_rate;
+
+/* EPSS has one free-running 32-bit counter per core after the domain
+ * accumulator at 0x3c4. Serialize readers with policy teardown.
+ */
+struct shima_cycle_counter {
+	raw_spinlock_t lock;
+	void __iomem *reg;
+	u64 cycles;
+	u32 last;
+};
+
+static DEFINE_PER_CPU(struct shima_cycle_counter, shima_counters);
+
+u64 qcom_cpufreq_get_cpu_cycle_counter(int cpu)
+{
+	struct shima_cycle_counter *c = &per_cpu(shima_counters, cpu);
+	unsigned long flags;
+	u64 cycles;
+
+	raw_spin_lock_irqsave(&c->lock, flags);
+	if (c->reg) {
+		u32 sample = readl_relaxed(c->reg);
+
+		c->cycles += (u32)(sample - c->last);
+		c->last = sample;
+	}
+	cycles = c->reg || c->cycles ? c->cycles : U64_MAX;
+	raw_spin_unlock_irqrestore(&c->lock, flags);
+	return cycles;
+}
+EXPORT_SYMBOL_GPL(qcom_cpufreq_get_cpu_cycle_counter);
+
+static void shima_set_counters(const struct cpumask *cpus, void __iomem *base)
+{
+	unsigned long flags;
+	int cpu;
+
+	for_each_cpu(cpu, cpus) {
+		struct shima_cycle_counter *c = &per_cpu(shima_counters, cpu);
+
+		raw_spin_lock_irqsave(&c->lock, flags);
+		if (base) {
+			c->reg = base + 0x3c4 + (topology_core_id(cpu) + 1) * sizeof(u32);
+			c->last = readl_relaxed(c->reg);
+		} else if (c->reg) {
+			c->cycles += (u32)(readl_relaxed(c->reg) - c->last);
+			c->reg = NULL;
+		}
+		raw_spin_unlock_irqrestore(&c->lock, flags);
+	}
+}
 
 static unsigned long shima_lut_hz(u32 row)
 {
@@ -453,6 +505,7 @@ static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
 	if (ret)
 		goto free_lut;
 
+	shima_set_counters(policy->cpus, base);
 	return 0;
 free_lut:
 	dev_pm_opp_remove_all_dynamic(cpu_dev);
@@ -473,6 +526,7 @@ static int qcom_cpufreq_hw_cpu_exit(struct cpufreq_policy *policy)
 	struct resource *res = data->res;
 	void __iomem *base = data->base;
 
+	shima_set_counters(policy->related_cpus, NULL);
 	qcom_cpufreq_hw_lmh_exit(data);
 	dev_pm_opp_remove_all_dynamic(cpu_dev);
 	kfree(policy->freq_table);
@@ -553,6 +607,10 @@ static struct platform_driver qcom_cpufreq_hw_driver = {
 
 static int __init qcom_cpufreq_hw_init(void)
 {
+	int cpu;
+
+	for_each_possible_cpu(cpu)
+		raw_spin_lock_init(&per_cpu(shima_counters, cpu).lock);
 	return platform_driver_register(&qcom_cpufreq_hw_driver);
 }
 postcore_initcall(qcom_cpufreq_hw_init);
