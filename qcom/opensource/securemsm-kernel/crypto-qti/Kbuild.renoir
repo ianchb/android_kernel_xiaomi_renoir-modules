@@ -1,0 +1,4 @@
+ccflags-y += -DCONFIG_SPS_MODULE=1 -I$(SPS_INCLUDE) -I$(VENDOR_ROOT)/securemsm-kernel -I$(VENDOR_ROOT)/include -I$(VENDOR_ROOT)/renoir-smmu/include -I$(QTI_INCLUDE)
+obj-m += qce50_dlkm.o qcedev-mod.o
+qce50_dlkm-y := qce50.o
+qcedev-mod-y := qcedev.o qcedev_smmu.o compat_qcedev.o

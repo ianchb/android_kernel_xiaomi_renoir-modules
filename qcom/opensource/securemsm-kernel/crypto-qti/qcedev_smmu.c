@@ -12,8 +12,7 @@
 #include "linux/qcedev.h"
 #include "qcedevi.h"
 #include "qcedev_smmu.h"
-#include "soc/qcom/secure_buffer.h"
-#include <linux/mem-buf.h>
+#include <linux/renoir_secure_heap.h>
 
 static int qcedev_setup_context_bank(struct context_bank_info *cb,
 				struct device *dev)
@@ -30,8 +29,8 @@ static int qcedev_setup_context_bank(struct context_bank_info *cb,
 		if (!dev->dma_parms)
 			return -ENOMEM;
 	}
-	dma_set_max_seg_size(dev, DMA_BIT_MASK(32));
-	dma_set_seg_boundary(dev, (unsigned long)DMA_BIT_MASK(64));
+	dma_set_max_seg_size(dev, U32_MAX);
+	dma_set_seg_boundary(dev, (unsigned long)ULONG_MAX);
 
 	return 0;
 }
@@ -137,13 +136,19 @@ static int ion_map_buffer(struct qcedev_handle *qce_hndl,
 	struct dma_buf_attachment *attach = NULL;
 	struct sg_table *table = NULL;
 	struct context_bank_info *cb = NULL;
+	bool secure;
 
 	buf = dma_buf_get(fd);
 	if (IS_ERR_OR_NULL(buf))
 		return -EINVAL;
 
 	if (is_iommu_present(qce_hndl)) {
-		cb = get_context_bank(qce_hndl, !mem_buf_dma_buf_exclusive_owner(buf));
+		/* Shima's secure QCE context is assigned to VMID_CP_BITSTREAM. */
+		secure = !renoir_buffer_secure_access(buf, true, 9);
+		rc = renoir_buffer_secure_access(buf, secure, 9);
+		if (rc)
+			goto map_err;
+		cb = get_context_bank(qce_hndl, secure);
 		if (!cb) {
 			pr_err("%s: err: failed to get context bank info\n",
 				__func__);
@@ -160,7 +165,6 @@ static int ion_map_buffer(struct qcedev_handle *qce_hndl,
 		}
 
 		/* Get the scatterlist for the given attachment */
-		attach->dma_map_attrs |= DMA_ATTR_DELAYED_UNMAP;
 		table = dma_buf_map_attachment(attach, DMA_BIDIRECTIONAL);
 		if (IS_ERR_OR_NULL(table)) {
 			rc = PTR_ERR(table) ?: -ENOMEM;

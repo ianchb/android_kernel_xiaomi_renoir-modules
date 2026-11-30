@@ -12,8 +12,6 @@
 #include <linux/dma-buf.h>
 #include <linux/dma-direction.h>
 #include <linux/iommu.h>
-#include <linux/msm_dma_iommu_mapping.h>
-#include <linux/msm_ion.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/slab.h>
