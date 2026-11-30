@@ -6,6 +6,7 @@
 #include <linux/module.h>
 #include <linux/of_platform.h>
 #include "msm_vidc.h"
+#include "msm_vidc_compat.h"
 #include "msm_vidc_common.h"
 #include "msm_vidc_debug.h"
 #include "msm_vidc_internal.h"
@@ -243,7 +244,7 @@ static const struct v4l2_file_operations msm_v4l2_vidc_fops = {
 	.owner = THIS_MODULE,
 	.open = msm_v4l2_open,
 	.release = msm_v4l2_close,
-	.unlocked_ioctl = video_ioctl2,
+	.unlocked_ioctl = msm_vidc_ioctl,
 	.poll = msm_v4l2_poll,
 };
 

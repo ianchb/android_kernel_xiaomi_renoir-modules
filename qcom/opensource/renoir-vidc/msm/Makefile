@@ -2,6 +2,7 @@
 ccflags-y += -I$(src)/vidc
 
 msm-vidc-objs := vidc/msm_v4l2_vidc.o \
+                vidc/msm_vidc_compat.o \
                 vidc/msm_vidc_platform.o \
                 vidc/msm_vidc_common.o \
                 vidc/msm_vidc.o \
