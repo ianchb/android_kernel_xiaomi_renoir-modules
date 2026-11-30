@@ -2,4 +2,5 @@
 RENOIR_VENDOR_INCLUDE ?= $(src)/../include
 ccflags-y += -I$(src)/include -I$(RENOIR_VENDOR_INCLUDE)
 obj-m += clk-aop-qmp.o clk-renoir-qcom.o gcc-shima.o camcc-shima.o dispcc-shima.o gpucc-shima.o videocc-shima.o
+obj-m += shima-cpufreq.o
 clk-renoir-qcom-y := common.o vdd-class.o clk-regmap.o clk-alpha-pll.o clk-rcg2.o clk-branch.o clk-regmap-divider.o clk-regmap-mux.o clk-opp.o reset.o gdsc.o clk-debug.o
