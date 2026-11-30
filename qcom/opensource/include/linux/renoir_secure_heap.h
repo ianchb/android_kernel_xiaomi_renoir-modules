@@ -14,7 +14,8 @@ enum renoir_buffer_domain {
 	RENOIR_BUFFER_SECURE_PIXEL,
 	RENOIR_BUFFER_SECURE_PHYS,
 };
-int renoir_secure_buffer_vmids(struct dma_buf *buffer, u32 *owners, unsigned int capacity);
+int renoir_secure_buffer_vmperms(struct dma_buf *buffer, u32 *owners,
+				u32 *perms, unsigned int capacity);
 int renoir_buffer_display_domain(struct dma_buf *buffer);
 struct dma_buf *renoir_secure_alloc(unsigned int id, size_t size, u32 flags);
 bool renoir_secure_heap_ready(unsigned int id);

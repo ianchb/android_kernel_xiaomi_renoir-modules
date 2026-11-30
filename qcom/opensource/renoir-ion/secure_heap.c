@@ -26,6 +26,12 @@
 #define MAX_OWNERS 16
 #define HLOS 3
 #define CP_PIXEL 10
+#define CP_SEC_DISPLAY 17
+#define CP_CAMERA_PREVIEW 29
+#define CP_CDSP 42
+#define SECURE_PERM_READ BIT(0)
+#define SECURE_PERM_WRITE BIT(1)
+#define SECURE_PERM_EXEC BIT(2)
 
 struct secure_provider {
 	unsigned int id;
@@ -46,8 +52,11 @@ struct secure_buffer {
 	dma_addr_t cma_dma;
 	unsigned long carveout;
 	u32 owners[MAX_OWNERS];
+	u32 perms[MAX_OWNERS];
 	unsigned int owner_count;
 };
+
+static bool camera_preview_ro;
 
 struct secure_attachment {
 	struct sg_table table;
@@ -68,8 +77,8 @@ static int secure_owners(u32 flags, u32 *owners, unsigned int *count)
 	*count = 0;
 	if (flags & ~(SECURE_FLAG | CP_MASK | ALLOW_NONCONTIG | FORCE_ALLOC))
 		return -EINVAL;
-	/* RM-backed VMIDs and HLOS-shared CPU mappings need separate providers. */
-	if (flags & (BIT(15) | BIT(22)))
+	/* Trusted VM buffers need a Gunyah/MEM_BUF provider. */
+	if (flags & BIT(15))
 		return -EOPNOTSUPP;
 	for (i = 0; i < ARRAY_SIZE(map); i++)
 		if (flags & map[i].flag)
@@ -93,6 +102,32 @@ static int secure_assign(phys_addr_t address, size_t size, const u32 *source,
 	}
 	return qcom_scm_assign_mem_vmids(address, size, source, source_count,
 					perms, dest_count);
+}
+
+static u32 secure_owner_perms(u32 vmid)
+{
+	if (vmid == CP_SEC_DISPLAY || (vmid == CP_CAMERA_PREVIEW && camera_preview_ro))
+		return SECURE_PERM_READ;
+	if (vmid == CP_CDSP)
+		return SECURE_PERM_READ | SECURE_PERM_WRITE | SECURE_PERM_EXEC;
+	return SECURE_PERM_READ | SECURE_PERM_WRITE;
+}
+
+static int secure_assign_buffer(phys_addr_t address, size_t size,
+		const u32 *source, unsigned int source_count,
+		const struct secure_buffer *buffer)
+{
+	struct qcom_scm_vmperm perms[MAX_OWNERS];
+	unsigned int i;
+
+	if (!buffer->owner_count || buffer->owner_count > ARRAY_SIZE(perms))
+		return -EINVAL;
+	for (i = 0; i < buffer->owner_count; i++) {
+		perms[i].vmid = buffer->owners[i];
+		perms[i].perm = buffer->perms[i];
+	}
+	return qcom_scm_assign_mem_vmids(address, size, source, source_count,
+					perms, buffer->owner_count);
 }
 
 static bool secure_has_owner(const struct secure_buffer *buffer, u32 vmid)
@@ -122,8 +157,8 @@ int renoir_buffer_secure_access(struct dma_buf *dmabuf, bool secure, u32 vmid)
 EXPORT_SYMBOL_GPL(renoir_buffer_secure_access);
 
 /* Shared-memory bridges must use the same owners as the SCM assignment. */
-int renoir_secure_buffer_vmids(struct dma_buf *dmabuf, u32 *owners,
-			      unsigned int capacity)
+int renoir_secure_buffer_vmperms(struct dma_buf *dmabuf, u32 *owners,
+				u32 *perms, unsigned int capacity)
 {
 	struct secure_buffer *buffer;
 
@@ -133,9 +168,10 @@ int renoir_secure_buffer_vmids(struct dma_buf *dmabuf, u32 *owners,
 	if (buffer->owner_count > capacity)
 		return -E2BIG;
 	memcpy(owners, buffer->owners, buffer->owner_count * sizeof(*owners));
+	memcpy(perms, buffer->perms, buffer->owner_count * sizeof(*perms));
 	return buffer->owner_count;
 }
-EXPORT_SYMBOL_GPL(renoir_secure_buffer_vmids);
+EXPORT_SYMBOL_GPL(renoir_secure_buffer_vmperms);
 
 /* Route using exporter-owned metadata, never private DMA-BUF layouts. */
 int renoir_buffer_display_domain(struct dma_buf *dmabuf)
@@ -348,6 +384,8 @@ struct dma_buf *renoir_secure_alloc(unsigned int id, size_t size, u32 flags)
 		ret = secure_owners(flags, buffer->owners, &buffer->owner_count);
 		if (ret)
 			goto free_buffer;
+		for (i = 0; i < buffer->owner_count; i++)
+			buffer->perms[i] = secure_owner_perms(buffer->owners[i]);
 	}
 	buffer->pages = kvmalloc_array(buffer->npages, sizeof(*buffer->pages), GFP_KERNEL);
 	if (!buffer->pages) {
@@ -412,8 +450,8 @@ struct dma_buf *renoir_secure_alloc(unsigned int id, size_t size, u32 flags)
 			goto free_storage;
 		dma_unmap_sgtable(provider->dev, &buffer->table, DMA_BIDIRECTIONAL, 0);
 		for_each_sgtable_sg(&buffer->table, sg, i) {
-			ret = secure_assign(sg_phys(sg), sg->length, &hlos, 1,
-					buffer->owners, buffer->owner_count);
+			ret = secure_assign_buffer(sg_phys(sg), sg->length, &hlos, 1,
+					   buffer);
 			if (ret) {
 				/* The failing SCM range may already have changed owner. */
 				secure_reclaim(buffer, assigned);
@@ -473,6 +511,7 @@ static int secure_zero_carveout(phys_addr_t base, size_t size)
 
 static int __init renoir_secure_init(void)
 {
+	struct device_node *secure_buffer_node;
 	struct device_node *ion, *child, *mem;
 	struct reserved_mem *rmem;
 	struct resource region;
@@ -480,6 +519,14 @@ static int __init renoir_secure_init(void)
 	unsigned int i;
 	u32 mask, hlos = HLOS, cdsp = 42;
 	int ret;
+
+	secure_buffer_node = of_find_compatible_node(NULL, NULL,
+						     "qcom,secure-buffer");
+	if (secure_buffer_node) {
+		camera_preview_ro = of_property_read_bool(secure_buffer_node,
+							  "qcom,vmid-cp-camera-preview-ro");
+		of_node_put(secure_buffer_node);
+	}
 
 	ion = of_find_compatible_node(NULL, NULL, "qcom,msm-ion");
 	if (!ion)

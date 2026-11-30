@@ -127,7 +127,7 @@ int renoir_smcinvoke_bridge(struct dma_buf *buffer, phys_addr_t address,
 {
 	u32 owners[16], perms[16];
 	const u32 rw = QCOM_SCM_PERM_READ | QCOM_SCM_PERM_WRITE;
-	int count, ret, i;
+	int count, ret;
 
 	if (!qtee_shmbridge_is_enabled() || *handle)
 		return 0;
@@ -139,7 +139,8 @@ int renoir_smcinvoke_bridge(struct dma_buf *buffer, phys_addr_t address,
 	if (ret != -EOPNOTSUPP && ret != -ENODEV)
 		return ret;
 
-	count = renoir_secure_buffer_vmids(buffer, owners, ARRAY_SIZE(owners));
+	count = renoir_secure_buffer_vmperms(buffer, owners, perms,
+					     ARRAY_SIZE(owners));
 	if (count == -EOPNOTSUPP) {
 		ret = renoir_smcinvoke_legacy_vmperm(buffer, ret, owners,
 				perms, ARRAY_SIZE(owners), &count);
@@ -147,9 +148,6 @@ int renoir_smcinvoke_bridge(struct dma_buf *buffer, phys_addr_t address,
 			return ret;
 	} else if (count < 0) {
 		return count;
-	} else {
-		for (i = 0; i < count; i++)
-			perms[i] = rw;
 	}
 	return qtee_shmbridge_register(address, size, owners, perms, count, rw, handle);
 }
