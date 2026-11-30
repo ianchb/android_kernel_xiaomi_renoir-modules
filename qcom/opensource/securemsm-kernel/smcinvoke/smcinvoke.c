@@ -21,8 +21,12 @@
 #include <linux/delay.h>
 #include <linux/kref.h>
 #include <linux/signal.h>
+#ifdef RENOIR_SMCINVOKE
+#include "renoir.h"
+#else
 #include <linux/msm_ion.h>
 #include <linux/mem-buf.h>
+#endif
 #include <linux/of_platform.h>
 #include <linux/firmware.h>
 #include <linux/qcom_scm.h>
@@ -653,6 +657,8 @@ static int smcinvoke_postprocess_kthread_func(void *data)
 			kthread_should_stop() ||
 			(atomic_read(&smcinvoke_wrk_trd->postprocess_kthread_state)
 			== POST_KT_WAKEUP));
+		if (kthread_should_stop())
+			break;
 		switch (smcinvoke_wrk_trd->type) {
 		case SHMB_WORKER_THREAD:
 			pr_debug("kthread to %s postprocess is called %d\n",
@@ -674,15 +680,6 @@ static int smcinvoke_postprocess_kthread_func(void *data)
 					(int)smcinvoke_wrk_trd->type);
 			break;
 		}
-		/* For ADCI thread, if control reaches here, that indicates either ADCI
-		 * thread is not supported (or) released by QTEE. Since ADCI thread is
-		 * getting signaled only during the smcinvoke driver initialization,
-		 * there is no point of putting the thread into sleep state again. All the
-		 * required post-processing will be taken care by object and shmbridge threads.
-		 */
-		if(smcinvoke_wrk_trd->type == ADCI_WORKER_THREAD) {
-			break;
-		  }
 		atomic_set(&smcinvoke_wrk_trd->postprocess_kthread_state,
 			POST_KT_SLEEP);
 	}
@@ -708,6 +705,8 @@ static int smcinvoke_create_kthreads(void)
 			rc = PTR_ERR(smcinvoke[i].postprocess_kthread_task);
 			pr_err("fail to create kthread to postprocess, rc = %x\n",
 					rc);
+			while (i > 0)
+				kthread_stop(smcinvoke[--i].postprocess_kthread_task);
 			return rc;
 		}
 		atomic_set(&smcinvoke[i].postprocess_kthread_state,
@@ -809,6 +808,8 @@ static void del_mem_map_obj_locked(struct kref *kref)
 				mem_obj->sgt, DMA_BIDIRECTIONAL);
 	if (mem_obj->buf_attach)
 		dma_buf_detach(mem_obj->dma_buf, mem_obj->buf_attach);
+	mem_obj->sgt = NULL;
+	mem_obj->buf_attach = NULL;
 
 	/*
 	 * mem_regn obj and mem_map obj are held into mem_obj structure which
@@ -1191,10 +1192,12 @@ static int get_uhandle_from_tzhandle(int32_t tzhandle, int32_t srvr_id,
 		if (mem_obj != NULL) {
 			int fd;
 
+			get_dma_buf(mem_obj->dma_buf);
 			fd = dma_buf_fd(mem_obj->dma_buf, O_CLOEXEC);
-
-			if (fd < 0)
+			if (fd < 0) {
+				dma_buf_put(mem_obj->dma_buf);
 				goto exit_lock;
+			}
 			*uhandle = fd;
 			ret = 0;
 		}
@@ -1211,6 +1214,10 @@ out:
 
 static int smcinvoke_create_bridge(struct smcinvoke_mem_obj *mem_obj)
 {
+#ifdef RENOIR_SMCINVOKE
+	return renoir_smcinvoke_bridge(mem_obj->dma_buf, mem_obj->p_addr,
+			mem_obj->p_addr_len, &mem_obj->shmbridge_handle);
+#else
 	int ret = 0;
 	int tz_perm = PERM_READ|PERM_WRITE;
 	uint32_t *vmid_list;
@@ -1247,6 +1254,7 @@ exit:
 	kfree(perms_list);
 	kfree(vmid_list);
 	return ret;
+#endif
 }
 
 static int32_t smcinvoke_release_mem_obj_locked(void *buf, size_t buf_len)
@@ -1322,13 +1330,23 @@ static int32_t smcinvoke_map_mem_region(void *buf, size_t buf_len)
 			goto out;
 		}
 		mem_obj->p_addr = sg_dma_address(sgt->sgl);
-		mem_obj->p_addr_len = sgt->sgl->length;
+		mem_obj->p_addr_len = sg_dma_len(sgt->sgl);
 		if (!mem_obj->p_addr) {
 			ret = OBJECT_ERROR_INVALID;
 			pr_err("invalid physical address, ret: %d\n", ret);
 			goto out;
 		}
 
+#ifdef RENOIR_SMCINVOKE
+		/* Register before publishing p_addr to another mapping request.
+		 * The Shima bridge provider does not call back into SMCInvoke.
+		 */
+		ret = smcinvoke_create_bridge(mem_obj);
+		if (ret) {
+			ret = OBJECT_ERROR_INVALID;
+			goto out;
+		}
+#else
 		/* Increase reference count as we are feeding the memobj to
 		 * smcinvoke and unlock the mutex. No need to hold the mutex in
 		 * case of shmbridge creation.
@@ -1358,6 +1376,7 @@ static int32_t smcinvoke_map_mem_region(void *buf, size_t buf_len)
 			return OBJECT_ERROR_BADOBJ;
 		}
 
+#endif
 		mem_obj->mem_map_obj_id = next_mem_map_obj_id_locked();
 	} else {
 		kref_get(&mem_obj->mem_map_obj_ref_cnt);
@@ -1430,6 +1449,10 @@ static int invoke_cmd_handler(int cmd, phys_addr_t in_paddr, size_t in_buf_len,
 {
 	int ret = 0;
 
+#ifdef RENOIR_SMCINVOKE
+	ret = renoir_smcinvoke_call(cmd, in_paddr, in_buf_len, out_paddr,
+			out_buf_len, result, response_type, data);
+#else
 	switch (cmd) {
 	case SMCINVOKE_INVOKE_CMD_LEGACY:
 		qtee_shmbridge_flush_shm_buf(in_shm);
@@ -1448,7 +1471,7 @@ static int invoke_cmd_handler(int cmd, phys_addr_t in_paddr, size_t in_buf_len,
 	case SMCINVOKE_CB_RSP_CMD:
 		if (legacy_smc_call)
 			qtee_shmbridge_flush_shm_buf(out_shm);
-		ret = qcom_scm_invoke_callback_response(virt_to_phys(out_buf), out_buf_len,
+		ret = qcom_scm_invoke_callback_response(out_paddr, out_buf_len,
 				result, response_type, data);
 		if (legacy_smc_call) {
 			qtee_shmbridge_inv_shm_buf(in_shm);
@@ -1460,6 +1483,7 @@ static int invoke_cmd_handler(int cmd, phys_addr_t in_paddr, size_t in_buf_len,
 		ret = -EINVAL;
 		break;
 	}
+#endif
 
 	trace_invoke_cmd_handler(cmd, *response_type, *result, ret);
 	return ret;
@@ -2789,6 +2813,10 @@ static int smcinvoke_probe(struct platform_device *pdev)
 	unsigned int count = 1;
 	int rc = 0;
 
+#ifdef RENOIR_SMCINVOKE
+	if (!qtee_shmbridge_is_ready())
+		return -EPROBE_DEFER;
+#endif
 	rc = dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(64));
 	if (rc) {
 		pr_err("dma_set_mask_and_coherent failed %d\n", rc);
@@ -2818,9 +2846,9 @@ static int smcinvoke_probe(struct platform_device *pdev)
 	}
 	class_dev = device_create(driver_class, NULL, smcinvoke_device_no,
 						NULL, SMCINVOKE_DEV);
-	if (!class_dev) {
+	if (IS_ERR(class_dev)) {
+		rc = PTR_ERR(class_dev);
 		pr_err("class_device_create failed %d\n", rc);
-		rc = -ENOMEM;
 		goto exit_destroy_class;
 	}
 

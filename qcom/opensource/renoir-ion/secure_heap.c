@@ -121,6 +121,22 @@ int renoir_buffer_secure_access(struct dma_buf *dmabuf, bool secure, u32 vmid)
 }
 EXPORT_SYMBOL_GPL(renoir_buffer_secure_access);
 
+/* Shared-memory bridges must use the same owners as the SCM assignment. */
+int renoir_secure_buffer_vmids(struct dma_buf *dmabuf, u32 *owners,
+			      unsigned int capacity)
+{
+	struct secure_buffer *buffer;
+
+	if (dmabuf->ops != &secure_ops)
+		return -EOPNOTSUPP;
+	buffer = dmabuf->priv;
+	if (buffer->owner_count > capacity)
+		return -E2BIG;
+	memcpy(owners, buffer->owners, buffer->owner_count * sizeof(*owners));
+	return buffer->owner_count;
+}
+EXPORT_SYMBOL_GPL(renoir_secure_buffer_vmids);
+
 /* Route using exporter-owned metadata, never private DMA-BUF layouts. */
 int renoir_buffer_display_domain(struct dma_buf *dmabuf)
 {

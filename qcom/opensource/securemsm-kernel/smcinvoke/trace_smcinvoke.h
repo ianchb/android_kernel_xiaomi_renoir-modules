@@ -489,7 +489,11 @@ TRACE_EVENT(smcinvoke_release,
 #endif /* _TRACE_SMCINVOKE_H */
 
 #undef TRACE_INCLUDE_PATH
+#ifdef RENOIR_SMCINVOKE
+#define TRACE_INCLUDE_PATH .
+#else
 #define TRACE_INCLUDE_PATH ../../../../sm8550-modules/qcom/opensource/securemsm-kernel/smcinvoke
+#endif
 
 #undef TRACE_INCLUDE_FILE
 #define TRACE_INCLUDE_FILE trace_smcinvoke
