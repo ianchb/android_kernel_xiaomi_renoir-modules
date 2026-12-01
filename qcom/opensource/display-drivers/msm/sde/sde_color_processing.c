@@ -3052,7 +3052,8 @@ static void _dspp_sixzone_install_property(struct drm_crtc *crtc)
 			"SDE_DSPP_PA_SIXZONE_V", version);
 		_sde_cp_crtc_install_blob_property(crtc, feature_name,
 			SDE_CP_CRTC_DSPP_SIXZONE,
-			sizeof(struct drm_msm_sixzone));
+			version == 1 ? SDE_SIXZONE_V1_SIZE :
+				       sizeof(struct drm_msm_sixzone));
 		break;
 	default:
 		DRM_ERROR("version %d not supported\n", version);

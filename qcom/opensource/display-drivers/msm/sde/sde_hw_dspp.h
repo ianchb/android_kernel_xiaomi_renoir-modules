@@ -7,6 +7,9 @@
 #ifndef _SDE_HW_DSPP_H
 #define _SDE_HW_DSPP_H
 
+/* The v1 DRM blob ends after the HSV curve, including u64 alignment. */
+#define SDE_SIXZONE_V1_SIZE \
+	ALIGN(offsetof(struct drm_msm_sixzone, sat_adjust_p0), sizeof(u64))
 
 struct sde_hw_dspp;
 

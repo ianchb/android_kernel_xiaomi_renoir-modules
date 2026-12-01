@@ -1602,7 +1602,8 @@ void reg_dmav1_setup_dspp_pa_hsicv17(struct sde_hw_dspp *ctx, void *cfg)
 }
 
 static int reg_dma_validate_sixzone_config(struct sde_hw_dspp *ctx, void *cfg,
-		u32 *num_of_mixers, u32 *blk, struct sde_hw_dspp *dspp_list[])
+		size_t payload_size, u32 *num_of_mixers, u32 *blk,
+		struct sde_hw_dspp *dspp_list[])
 {
 	struct sde_hw_cp_cfg *hw_cfg = cfg;
 	u32 opcode = 0;
@@ -1625,9 +1626,9 @@ static int reg_dma_validate_sixzone_config(struct sde_hw_dspp *ctx, void *cfg,
 		return -EALREADY;
 	}
 
-	if (hw_cfg->len != sizeof(struct drm_msm_sixzone)) {
-		DRM_ERROR("invalid size of payload len %d exp %zd\n",
-			hw_cfg->len, sizeof(struct drm_msm_sixzone));
+	if (hw_cfg->len != payload_size) {
+		DRM_ERROR("invalid size of payload len %d exp %zu\n",
+			hw_cfg->len, payload_size);
 		return -EINVAL;
 	}
 
@@ -1664,7 +1665,8 @@ void reg_dmav1_setup_dspp_sixzonev17(struct sde_hw_dspp *ctx, void *cfg)
 	u32 num_of_mixers, blk = 0;
 	int i, rc;
 
-	rc = reg_dma_validate_sixzone_config(ctx, cfg, &num_of_mixers, &blk, dspp_list);
+	rc = reg_dma_validate_sixzone_config(ctx, cfg, SDE_SIXZONE_V1_SIZE,
+					     &num_of_mixers, &blk, dspp_list);
 	if (rc) {
 		return;
 	}
@@ -1785,7 +1787,8 @@ void reg_dmav2_setup_dspp_sixzonev2(struct sde_hw_dspp *ctx, void *cfg)
 	u16 *data = NULL;
 	int i, rc, j, k;
 
-	rc = reg_dma_validate_sixzone_config(ctx, cfg, &num_of_mixers, &blk, dspp_list);
+	rc = reg_dma_validate_sixzone_config(ctx, cfg, sizeof(*sixzone),
+					     &num_of_mixers, &blk, dspp_list);
 	if (rc) {
 		return;
 	}
