@@ -2,6 +2,7 @@
 /*
  * Copyright (c) 2012-2014, 2017-2021, The Linux Foundation. All rights reserved.
  */
+#include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/nvmem-consumer.h>
 #include <linux/of.h>
@@ -12,6 +13,8 @@
 #include <linux/workqueue.h>
 
 #define MAX_FW_IMAGES 4
+#define ADSP_BOOT_ATTEMPTS 3
+#define ADSP_BOOT_RETRY_MS 200
 
 struct adsp_loader_private {
 	struct device *dev;
@@ -41,10 +44,25 @@ static void adsp_load_fw(struct work_struct *work)
 {
 	struct adsp_loader_private *priv =
 		container_of(work, struct adsp_loader_private, work);
-	int ret = adsp_loader_boot(priv);
+	int attempt, ret;
 
-	if (ret)
-		dev_err(priv->dev, "ADSP boot failed: %d\n", ret);
+	/* Vendor init submits one request. Retry deferred suppliers and firmware
+	 * lookup without taking a second power reference after success.
+	 */
+	for (attempt = 1; ; attempt++) {
+		ret = adsp_loader_boot(priv);
+		if (!ret)
+			return;
+		if (attempt == ADSP_BOOT_ATTEMPTS ||
+		    (ret != -EPROBE_DEFER && ret != -EAGAIN && ret != -ENOENT))
+			break;
+
+		dev_warn(priv->dev, "ADSP boot attempt %d deferred: %d\n",
+			 attempt, ret);
+		msleep(ADSP_BOOT_RETRY_MS);
+	}
+	dev_err(priv->dev, "ADSP boot failed after %d attempt(s): %d\n",
+		attempt, ret);
 }
 
 static void adsp_loader_unload(struct adsp_loader_private *priv)
@@ -239,6 +257,7 @@ static int adsp_loader_probe(struct platform_device *pdev)
 		goto put;
 	}
 	platform_set_drvdata(pdev, priv);
+	dev_info(dev, "ADSP boot interface ready\n");
 	return 0;
 put:
 	rproc_put(priv->rproc);
