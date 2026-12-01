@@ -1,0 +1,12 @@
+Renoir USB GSI function module
+==============================
+
+This external module packages the SM8550 5.15 gadget function sources for
+Renoir. It provides the configfs `gsi.rmnet` function and its `/dev/rmnet_ctrl`
+control cdev. It imports the vendor IPA framework and the certified GKI gadget
+API only. The build intentionally uses the DWC3 compatibility stubs because
+`usb_gsi_ep_op` and `msm_ep_set_mode` are not exported by the target GKI KMI.
+
+The control-device path can therefore be tested independently. The IPA xDCI
+bulk data path still depends on the unavailable DWC3 GSI operations and is not
+claimed as working by this module build.

@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -I$(src)/include -I$(RENOIR_QTI_INCLUDE) -DCONFIG_IPA3_MODULE=1
+obj-m += usb_f_gsi.o
+usb_f_gsi-y := f_gsi.o rndis.o
