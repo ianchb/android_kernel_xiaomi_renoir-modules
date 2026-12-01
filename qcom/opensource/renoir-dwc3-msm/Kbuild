@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 CFLAGS_dwc3-msm-core.o := -I$(srctree)/drivers/usb/host
-ccflags-y += -I$(RENOIR_QTI_INCLUDE) -DCONFIG_USB_DWC3_MSM=1
+ccflags-y += -I$(RENOIR_QTI_INCLUDE) -I$(RENOIR_VENDOR_INCLUDE) -DCONFIG_USB_DWC3_MSM=1
 ccflags-y += -Wno-error=shift-count-overflow
 
 obj-m += dwc3-msm.o

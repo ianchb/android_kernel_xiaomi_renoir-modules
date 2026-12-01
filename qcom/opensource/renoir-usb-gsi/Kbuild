@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-ccflags-y += -I$(src)/include -I$(RENOIR_QTI_INCLUDE) -DCONFIG_IPA3_MODULE=1
+ccflags-y += -I$(src)/include -I$(RENOIR_QTI_INCLUDE) -I$(RENOIR_VENDOR_INCLUDE) -DCONFIG_IPA3_MODULE=1
 ccflags-y += -DCONFIG_USB_DWC3_MSM=1
 obj-m += usb_f_gsi.o
 usb_f_gsi-y := f_gsi.o rndis.o

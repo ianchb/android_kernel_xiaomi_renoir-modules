@@ -44,6 +44,7 @@
 #include <linux/extcon.h>
 #include <linux/reset.h>
 #include <linux/usb/dwc3-msm.h>
+#include <linux/usb/renoir-dwc3-gsi.h>
 #include <linux/usb/role.h>
 #include <linux/usb/redriver.h>
 #include <linux/soc/qcom/wcd939x-i2c.h>
@@ -488,6 +489,8 @@ struct extcon_nb {
 #define PM_QOS_SAMPLE_SEC	2
 #define PM_QOS_THRESHOLD	400
 
+static struct platform_driver dwc3_msm_driver;
+
 struct dwc3_msm {
 	struct device *dev;
 	void __iomem *base;
@@ -669,6 +672,46 @@ static inline u32 dwc3_msm_ep_readl(void __iomem *base, u32 offset)
 	value = readl_relaxed(base + offset - DWC3_GLOBALS_REGS_START);
 	return value;
 }
+
+static struct dwc3_msm *dwc3_msm_parent_data(const struct device *controller)
+{
+	struct device *parent = controller ? controller->parent : NULL;
+
+	/* A GKI DWC3 child can also be owned by dwc3-qcom. */
+	if (!parent || READ_ONCE(parent->driver) != &dwc3_msm_driver.driver)
+		return NULL;
+
+	return dev_get_drvdata(parent);
+}
+
+bool dwc3_msm_owns_controller(struct dwc3 *dwc)
+{
+	return dwc && dwc3_msm_parent_data(dwc->dev);
+}
+
+struct dwc3 *dwc3_msm_gadget_controller(struct usb_gadget *gadget)
+{
+	struct dwc3 *dwc;
+
+	if (!gadget || !dwc3_msm_parent_data(gadget->dev.parent))
+		return NULL;
+
+	dwc = gadget_to_dwc(gadget);
+	if (!dwc || dwc->dev != gadget->dev.parent || dwc->gadget != gadget)
+		return NULL;
+
+	return dwc;
+}
+
+bool renoir_dwc3_gsi_supported(struct usb_gadget *gadget)
+{
+	struct dwc3 *dwc = dwc3_msm_gadget_controller(gadget);
+	struct dwc3_msm *mdwc = dwc ? dwc3_msm_parent_data(dwc->dev) : NULL;
+
+	return mdwc && READ_ONCE(mdwc->gsi_ev_buff) &&
+	       READ_ONCE(mdwc->num_gsi_event_buffers);
+}
+EXPORT_SYMBOL_GPL(renoir_dwc3_gsi_supported);
 
 static inline dma_addr_t dwc3_trb_dma_offset(struct dwc3_ep *dep,
 		struct dwc3_trb *trb)
@@ -2444,11 +2487,14 @@ int usb_gsi_ep_op(struct usb_ep *ep, void *op_data, enum gsi_ep_op op)
 	u32 ret = 0;
 	struct dwc3_ep *dep = to_dwc3_ep(ep);
 	struct dwc3 *dwc = dep->dwc;
-	struct dwc3_msm *mdwc = dev_get_drvdata(dwc->dev->parent);
+	struct dwc3_msm *mdwc = dwc3_msm_parent_data(dwc->dev);
 	struct usb_gsi_request *request;
 	struct gsi_channel_info *ch_info;
 	bool block_db;
 	unsigned long flags;
+
+	if (!mdwc)
+		return -EOPNOTSUPP;
 
 	dbg_log_string("%s(%d):%s", ep->name, dep->number >> 1,
 			gsi_op_to_string(op));
@@ -2951,7 +2997,10 @@ int msm_ep_set_mode(struct usb_ep *ep, enum usb_hw_ep_mode mode)
 {
 	struct dwc3_ep *dep = to_dwc3_ep(ep);
 	struct dwc3 *dwc = dep->dwc;
-	struct dwc3_msm *mdwc = dev_get_drvdata(dwc->dev->parent);
+	struct dwc3_msm *mdwc = dwc3_msm_parent_data(dwc->dev);
+
+	if (!mdwc)
+		return -EOPNOTSUPP;
 
 	/* Reset MSM HW ep parameters for subsequent uses */
 	if (mode == USB_EP_NONE)
@@ -3196,11 +3245,15 @@ static void dwc3_handle_connect_event(struct dwc3 *dwc)
 void dwc3_msm_notify_event(struct dwc3 *dwc,
 		enum dwc3_notify_event event, unsigned int value)
 {
-	struct dwc3_msm *mdwc = dev_get_drvdata(dwc->dev->parent);
+	struct dwc3_msm *mdwc;
 	struct dwc3_event_buffer *evt;
 	u32 saved_config = 0x00;
 	u32 reg;
 	int i;
+
+	mdwc = dwc ? dwc3_msm_parent_data(dwc->dev) : NULL;
+	if (!mdwc)
+		return;
 
 	switch (event) {
 	case DWC3_CONTROLLER_ERROR_EVENT:
@@ -3224,6 +3277,16 @@ void dwc3_msm_notify_event(struct dwc3 *dwc,
 		break;
 	case DWC3_CONTROLLER_CONNDONE_EVENT:
 		dev_dbg(mdwc->dev, "DWC3_CONTROLLER_CONNDONE_EVENT received\n");
+		/*
+		 * The GKI DWC3 core can finish a threaded connect-done IRQ while
+		 * the MSM glue is unwinding a deferred probe or role transition.
+		 * In that interval its OTG workqueue may already be unavailable.
+		 */
+		if (unlikely(!READ_ONCE(mdwc->sm_usb_wq))) {
+			dev_err_ratelimited(mdwc->dev,
+					"dropping connect-done without OTG workqueue\n");
+			break;
+		}
 
 		dwc3_handle_connect_event(dwc);
 		atomic_set(&mdwc->in_lpm, 0);
@@ -7779,16 +7842,34 @@ MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("DesignWare USB3 MSM Glue Layer");
 MODULE_SOFTDEP("pre: phy-generic phy-msm-snps-hs phy-msm-ssusb-qmp eud");
 
+static bool dwc3_msm_probes_active;
+
 static int dwc3_msm_init(void)
 {
-	dwc3_msm_kretprobe_init();
-	return platform_driver_register(&dwc3_msm_driver);
+	struct device_node *np;
+	int ret;
+
+	for_each_matching_node(np, of_dwc3_matach) {
+		if (!of_device_is_available(np))
+			continue;
+
+		of_node_put(np);
+		dwc3_msm_kretprobe_init();
+		dwc3_msm_probes_active = true;
+		break;
+	}
+
+	ret = platform_driver_register(&dwc3_msm_driver);
+	if (ret && dwc3_msm_probes_active)
+		dwc3_msm_kretprobe_exit();
+	return ret;
 }
 module_init(dwc3_msm_init);
 
 static void __exit dwc3_msm_exit(void)
 {
 	platform_driver_unregister(&dwc3_msm_driver);
-	dwc3_msm_kretprobe_exit();
+	if (dwc3_msm_probes_active)
+		dwc3_msm_kretprobe_exit();
 }
 module_exit(dwc3_msm_exit);

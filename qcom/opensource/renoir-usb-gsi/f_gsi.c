@@ -4,6 +4,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/usb/renoir-dwc3-gsi.h>
 #include "f_gsi.h"
 #include "rndis.h"
 
@@ -2880,6 +2881,8 @@ static int gsi_bind(struct usb_configuration *c, struct usb_function *f)
 	__u8  subclass;
 	__u8  proto;
 
+	if (!renoir_dwc3_gsi_supported(cdev->gadget))
+		return -EOPNOTSUPP;
 
 	if (gsi->prot_id == IPA_USB_RMNET ||
 		gsi->prot_id == IPA_USB_DIAG)

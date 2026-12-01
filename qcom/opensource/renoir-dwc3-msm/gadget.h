@@ -16,6 +16,9 @@
 #include "io.h"
 
 struct dwc3;
+bool dwc3_msm_owns_controller(struct dwc3 *dwc);
+struct dwc3 *dwc3_msm_gadget_controller(struct usb_gadget *gadget);
+
 #define to_dwc3_ep(ep)		(container_of(ep, struct dwc3_ep, endpoint))
 #define gadget_to_dwc(g)	(dev_get_platdata(&g->dev))
 

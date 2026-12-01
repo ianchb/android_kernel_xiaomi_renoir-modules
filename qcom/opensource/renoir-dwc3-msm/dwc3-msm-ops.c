@@ -41,6 +41,9 @@ static int entry_dwc3_suspend_common(struct kretprobe_instance *ri,
 	int flag = 0;
 	struct kprobe_data *data = (struct kprobe_data *)ri->data;
 
+	if (!dwc3_msm_owns_controller(dwc))
+		return 1;
+
 	if (dwc->current_dr_role == DWC3_GCTL_PRTCAP_HOST) {
 		/* Storing the original values. */
 		if (dwc->dis_u2_susphy_quirk)
@@ -83,31 +86,22 @@ static int exit_dwc3_suspend_common(struct kretprobe_instance *ri,
 	return 0;
 }
 
-static int entry_usb_ep_set_maxpacket_limit(struct kretprobe_instance *ri,
+static int entry_usb_add_gadget(struct kretprobe_instance *ri,
 				struct pt_regs *regs)
 {
-	struct dwc3_ep *dep = (struct dwc3_ep *)regs->regs[0];
-	struct dwc3 *dwc = dep->dwc;
-	struct kprobe_data *data = (struct kprobe_data *)ri->data;
+	struct usb_gadget *gadget = (struct usb_gadget *)regs->regs[0];
+	struct dwc3 *dwc = dwc3_msm_gadget_controller(gadget);
+	unsigned int epnum;
 
-	data->dwc = dwc;
-	data->xi0 = dep->number;
+	if (!dwc)
+		return 1;
 
-	return 0;
-}
+	/* Preserve the MSM limit before the UDC is visible to gadget drivers. */
+	for (epnum = 2; epnum < ARRAY_SIZE(dwc->eps); epnum++) {
+		struct dwc3_ep *dep = dwc->eps[epnum];
 
-static int exit_usb_ep_set_maxpacket_limit(struct kretprobe_instance *ri,
-				struct pt_regs *regs)
-{
-	struct kprobe_data *data = (struct kprobe_data *)ri->data;
-	struct dwc3 *dwc = data->dwc;
-	u8 epnum = data->xi0;
-	struct dwc3_ep *dep = dwc->eps[epnum];
-	struct usb_ep *ep = &dep->endpoint;
-
-	if (epnum >= 2) {
-		ep->maxpacket_limit = 1024;
-		ep->maxpacket = 1024;
+		if (dep)
+			usb_ep_set_maxpacket_limit(&dep->endpoint, 1024);
 	}
 
 	return 0;
@@ -118,6 +112,9 @@ static int entry_dwc3_gadget_run_stop(struct kretprobe_instance *ri,
 {
 	struct dwc3 *dwc = (struct dwc3 *)regs->regs[0];
 	int is_on = (int)regs->regs[1];
+
+	if (!dwc3_msm_owns_controller(dwc))
+		return 1;
 
 	if (is_on) {
 		/*
@@ -170,6 +167,9 @@ static int entry_dwc3_gadget_reset_interrupt(struct kretprobe_instance *ri,
 {
 	struct dwc3 *dwc = (struct dwc3 *)regs->regs[0];
 
+	if (!dwc3_msm_owns_controller(dwc))
+		return 1;
+
 	dwc3_core_stop_hw_active_transfers(dwc);
 	dwc3_msm_notify_event(dwc, DWC3_CONTROLLER_NOTIFY_CLEAR_DB, 0);
 	return 0;
@@ -179,8 +179,12 @@ static int entry_dwc3_gadget_conndone_interrupt(struct kretprobe_instance *ri,
 				   struct pt_regs *regs)
 {
 	struct kprobe_data *data = (struct kprobe_data *)ri->data;
+	struct dwc3 *dwc = (struct dwc3 *)regs->regs[0];
 
-	data->dwc = (struct dwc3 *)regs->regs[0];
+	if (!dwc3_msm_owns_controller(dwc))
+		return 1;
+
+	data->dwc = dwc;
 	return 0;
 }
 
@@ -200,7 +204,10 @@ static int entry_dwc3_gadget_pullup(struct kretprobe_instance *ri,
 	struct kprobe_data *data = (struct kprobe_data *)ri->data;
 	struct usb_gadget *g = (struct usb_gadget *)regs->regs[0];
 
-	data->dwc = gadget_to_dwc(g);
+	data->dwc = dwc3_msm_gadget_controller(g);
+	if (!data->dwc)
+		return 1;
+
 	data->xi0 = (int)regs->regs[1];
 	dwc3_msm_notify_event(data->dwc, DWC3_CONTROLLER_PULLUP_ENTER,
 				data->xi0);
@@ -238,6 +245,9 @@ static int entry_trace_event_raw_event_dwc3_log_request(struct kretprobe_instanc
 {
 	struct dwc3_request *req = (struct dwc3_request *)dwc3_pt_reg(regs, 1);
 
+	if (!dwc3_msm_owns_controller(req->dep->dwc))
+		return 1;
+
 	dbg_trace_ep_queue(req);
 
 	return 0;
@@ -252,6 +262,9 @@ static int entry_trace_event_raw_event_dwc3_log_gadget_ep_cmd(struct kretprobe_i
 							dwc3_pt_reg(regs, 3);
 	int cmd_status = dwc3_pt_reg(regs, 4);
 
+	if (!dwc3_msm_owns_controller(dep->dwc))
+		return 1;
+
 	dbg_trace_gadget_ep_cmd(dep, cmd, param, cmd_status);
 
 	return 0;
@@ -262,6 +275,9 @@ static int entry_trace_event_raw_event_dwc3_log_trb(struct kretprobe_instance *r
 {
 	struct dwc3_ep *dep = (struct dwc3_ep *)dwc3_pt_reg(regs, 1);
 	struct dwc3_trb *trb = (struct dwc3_trb *)dwc3_pt_reg(regs, 2);
+
+	if (!dwc3_msm_owns_controller(dep->dwc))
+		return 1;
 
 	dbg_trace_trb_prepare(dep, trb);
 
@@ -274,6 +290,9 @@ static int entry_trace_event_raw_event_dwc3_log_event(struct kretprobe_instance 
 	u32 event = dwc3_pt_reg(regs, 1);
 	struct dwc3 *dwc = (struct dwc3 *)dwc3_pt_reg(regs, 2);
 
+	if (!dwc3_msm_owns_controller(dwc))
+		return 1;
+
 	dbg_trace_event(event, dwc);
 
 	return 0;
@@ -284,6 +303,9 @@ static int entry_trace_event_raw_event_dwc3_log_ep(struct kretprobe_instance *ri
 {
 	struct dwc3_ep *dep = (struct dwc3_ep *)dwc3_pt_reg(regs, 1);
 
+	if (!dwc3_msm_owns_controller(dep->dwc))
+		return 1;
+
 	dbg_trace_ep(dep);
 
 	return 0;
@@ -292,7 +314,7 @@ static int entry_trace_event_raw_event_dwc3_log_ep(struct kretprobe_instance *ri
 static int entry_dwc3_host_exit(struct kretprobe_instance *ri,
 				struct pt_regs *regs)
 {
-	return 0;
+	return !dwc3_msm_owns_controller((struct dwc3 *)regs->regs[0]);
 }
 
 static int exit_dwc3_host_exit(struct kretprobe_instance *ri,
@@ -327,7 +349,7 @@ static struct kretprobe dwc3_msm_probes[] = {
 	ENTRY_EXIT(dwc3_host_exit),
 	ENTRY_EXIT(dwc3_gadget_pullup),
 	ENTRY(__dwc3_gadget_start),
-	ENTRY_EXIT(usb_ep_set_maxpacket_limit),
+	ENTRY(usb_add_gadget),
 	ENTRY_EXIT(dwc3_suspend_common),
 	ENTRY(trace_event_raw_event_dwc3_log_request),
 	ENTRY(trace_event_raw_event_dwc3_log_gadget_ep_cmd),
