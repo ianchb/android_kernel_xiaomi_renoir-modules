@@ -257,6 +257,7 @@ static int msm_pcm_close(struct snd_soc_component *component,
 static int msm_pcm_prepare(struct snd_soc_component *component,
 			   struct snd_pcm_substream *substream)
 {
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	int ret = 0;
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct msm_voice *prtd = runtime->private_data;
@@ -264,10 +265,14 @@ static int msm_pcm_prepare(struct snd_soc_component *component,
 
 	mutex_lock(&prtd->lock);
 
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+		/* Voice runs on the DSP without host PCM writes. */
+		if (renoir_no_host_stream(rtd->dai_link->stream_name))
+			runtime->stop_threshold = runtime->boundary;
 		ret = msm_pcm_playback_prepare(substream);
-	else if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
+	} else if (substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
 		ret = msm_pcm_capture_prepare(substream);
+	}
 
 	if (prtd->playback_start && prtd->capture_start) {
 		session_id = get_session_id(prtd);
