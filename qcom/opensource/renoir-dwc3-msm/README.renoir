@@ -1,0 +1,12 @@
+Renoir USB DWC3 MSM glue
+========================
+
+This external module follows the fuxi 5.15 module boundary.  The certified
+GKI retains the generic DWC3 core, while this vendor module supplies the
+Qualcomm platform glue and the GSI endpoint operations consumed by
+usb_f_gsi.ko.
+
+The module imports certified GKI symbols plus the existing external
+Renoir clock provider symbol qcom_clk_set_flags.  usb_f_gsi imports
+usb_gsi_ep_op and msm_ep_set_mode from this module, so the GSI data path no
+longer compiles to compatibility stubs.
