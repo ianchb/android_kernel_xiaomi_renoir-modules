@@ -1894,12 +1894,6 @@ static const struct attribute_group battery_class_group = {
 
 extern const struct attribute_group xiaomi_battery_class_group;
 
-static const struct attribute_group *battery_class_groups[] = {
-	&battery_class_group,
-	&xiaomi_battery_class_group,
-	NULL,
-};
-
 #ifdef CONFIG_DEBUG_FS
 static void battery_chg_add_debugfs(struct battery_chg_dev *bcdev)
 {
@@ -2192,12 +2186,25 @@ static int battery_chg_probe(struct platform_device *pdev)
 		goto error;
 
 	bcdev->battery_class.name = "qcom-battery";
-	bcdev->battery_class.class_groups = battery_class_groups;
+	xiaomi_battery_init_input_suspend(bcdev);
+	bcdev->battery_class_groups[0] = &battery_class_group;
+	bcdev->battery_class_groups[1] = &xiaomi_battery_class_group;
+	bcdev->battery_class_groups[2] = &bcdev->input_suspend_group;
+	bcdev->battery_class.class_groups = bcdev->battery_class_groups;
 	rc = class_register(&bcdev->battery_class);
 	if (rc < 0) {
 		dev_err(dev, "Failed to create battery_class rc=%d\n", rc);
 		goto error;
 	}
+
+	/*
+	 * Class registration sends KOBJ_ADD before its attribute groups exist.
+	 * Let ueventd apply the stock charging-control permissions to the
+	 * completed class, even when it consumed that first event immediately.
+	 */
+	rc = kobject_uevent(bcdev->battery_class_kobj, KOBJ_CHANGE);
+	if (rc)
+		dev_warn(dev, "Failed to notify battery class readiness: %d\n", rc);
 
 	battery_chg_add_debugfs(bcdev);
 	battery_chg_notify_enable(bcdev);

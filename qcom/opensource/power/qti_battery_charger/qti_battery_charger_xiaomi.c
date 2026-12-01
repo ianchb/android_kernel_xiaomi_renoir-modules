@@ -2028,6 +2028,25 @@ static ssize_t input_suspend_show(struct class *c, struct class_attribute *attr,
 }
 static CLASS_ATTR_RW(input_suspend);
 
+static umode_t input_suspend_visible(struct kobject *kobj,
+				     struct attribute *attr, int index)
+{
+	struct battery_chg_dev *bcdev =
+		container_of(attr, struct battery_chg_dev, input_suspend_attr.attr);
+
+	bcdev->battery_class_kobj = kobj;
+	return attr->mode;
+}
+
+void xiaomi_battery_init_input_suspend(struct battery_chg_dev *bcdev)
+{
+	bcdev->input_suspend_attr = class_attr_input_suspend;
+	sysfs_attr_init(&bcdev->input_suspend_attr.attr);
+	bcdev->input_suspend_attrs[0] = &bcdev->input_suspend_attr.attr;
+	bcdev->input_suspend_group.attrs = bcdev->input_suspend_attrs;
+	bcdev->input_suspend_group.is_visible = input_suspend_visible;
+}
+
 static ssize_t night_charging_store(struct class *c,
 				    struct class_attribute *attr,
 				    const char *buf, size_t count)
@@ -3404,7 +3423,6 @@ static struct attribute *xiaomi_battery_class_attrs[] = {
 #endif
 #endif
 	/*****************************/
-	&class_attr_input_suspend.attr,
 	&class_attr_verify_process.attr,
 	&class_attr_request_vdm_cmd.attr,
 	&class_attr_current_state.attr,

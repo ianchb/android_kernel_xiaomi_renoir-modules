@@ -461,6 +461,11 @@ struct psy_state {
 struct battery_chg_dev {
 	struct device			*dev;
 	struct class			battery_class;
+	struct kobject			*battery_class_kobj;
+	struct class_attribute		input_suspend_attr;
+	struct attribute		*input_suspend_attrs[2];
+	struct attribute_group		input_suspend_group;
+	const struct attribute_group	*battery_class_groups[4];
 	struct pmic_glink_client	*client;
 	struct mutex			rw_lock;
 	struct completion		ack;
@@ -519,3 +524,4 @@ int usb_psy_get_prop(struct power_supply *psy,
 
 void generate_xm_charge_uvent(struct work_struct *work);
 void xm_charger_debug_info_print_work(struct work_struct *work);
+void xiaomi_battery_init_input_suspend(struct battery_chg_dev *bcdev);
