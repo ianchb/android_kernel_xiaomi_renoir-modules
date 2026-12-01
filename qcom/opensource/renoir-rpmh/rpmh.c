@@ -373,6 +373,9 @@ int rpmh_write_batch(const struct device *dev, enum rpmh_state state,
 		init_completion(compl);
 		rpm_msgs[i].completion = compl;
 		ret = rpmh_rsc_send_data(ctrlr_to_drv(ctrlr), &rpm_msgs[i].msg);
+		/* Solver mode defers active votes to the caller's wake set. */
+		if (ret == -EBUSY)
+			break;
 		if (ret) {
 			pr_err("Error(%d) sending RPMH message addr=%#x\n",
 			       ret, rpm_msgs[i].msg.cmds[0].addr);
