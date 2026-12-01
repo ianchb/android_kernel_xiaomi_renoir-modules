@@ -4,6 +4,8 @@
 
 #include <linux/qcom_scm.h>
 
+int qcom_scm_pas_init_metadata(u32 peripheral, const void *metadata, size_t size);
+
 int qcom_scm_kgsl_set_smmu_aperture(unsigned int num_context_bank);
 int qcom_scm_kgsl_set_smmu_lpac_aperture(unsigned int num_context_bank);
 int qcom_scm_io_reset(void);

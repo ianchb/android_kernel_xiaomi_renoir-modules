@@ -11,7 +11,9 @@ RENOIR_QRTR_INCLUDE := $(src)/qrtr
 export RENOIR_VENDOR_INCLUDE RENOIR_CLK_INCLUDE RENOIR_REGULATOR_INCLUDE
 export RENOIR_SMMU_INCLUDE RENOIR_QSEE_INCLUDE RENOIR_MODULES
 export RENOIR_QRTR_INCLUDE
-subdir-ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+export NOSTDINC_FLAGS := $(NOSTDINC_FLAGS) -I$(RENOIR_VENDOR_INCLUDE)
+subdir-ccflags-y += -DCONFIG_QCOM_SMEM_MODULE=1
+subdir-ccflags-y += -DCONFIG_QCOM_PDR_HELPERS_MODULE=1
 
 # Build the shared providers in one modpost pass so their dependencies are
 # resolved together against the certified GKI symbol versions.

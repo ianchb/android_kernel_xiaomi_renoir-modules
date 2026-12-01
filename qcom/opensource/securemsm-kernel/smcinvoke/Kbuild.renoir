@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
+NOSTDINC_FLAGS += -I$(RENOIR_QSEE_INCLUDE)
 ccflags-y += -I$(src) -I$(RENOIR_VENDOR_INCLUDE) -I$(RENOIR_QSEE_INCLUDE)
 ccflags-y += -DRENOIR_SMCINVOKE -DCONFIG_QSEECOM=1 -DCONFIG_QCOM_SMCINVOKE=1
 obj-m += smcinvoke_dlkm.o

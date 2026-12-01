@@ -2,6 +2,7 @@ ccflags-y += -DCONFIG_QSEECOM=1 -I$(src)/include -I$(RENOIR_VENDOR_INCLUDE)
 obj-m += qseecom-mod.o
 qseecom-mod-y := qseecom.o qseecom_32bit_impl.o
 ifeq ($(RENOIR_GKI),y)
+NOSTDINC_FLAGS += -I$(src)/include
 qseecom-mod-y := qseecom-renoir.o qseecom_32bit_impl.o
 CFLAGS_qseecom-renoir.o += -I$(src)
 endif

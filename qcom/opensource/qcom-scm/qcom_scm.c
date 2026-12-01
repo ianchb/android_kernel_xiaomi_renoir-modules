@@ -39,19 +39,6 @@ struct qcom_scm {
 	u64 dload_mode_addr;
 };
 
-struct qcom_scm_current_perm_info {
-	__le32 vmid;
-	__le32 perm;
-	__le64 ctx;
-	__le32 ctx_size;
-	__le32 unused;
-};
-
-struct qcom_scm_mem_map_info {
-	__le64 mem_addr;
-	__le64 mem_size;
-};
-
 #define QCOM_SCM_FLAG_COLDBOOT_CPU0	0x00
 #define QCOM_SCM_FLAG_COLDBOOT_CPU1	0x01
 #define QCOM_SCM_FLAG_COLDBOOT_CPU2	0x08
@@ -414,7 +401,7 @@ static int __qcom_scm_set_dload_mode(struct device *dev, bool enable)
 	return qcom_scm_call_atomic(__scm->dev, &desc, NULL);
 }
 
-static void qcom_scm_set_download_mode(bool enable)
+static void shima_set_download_mode(bool enable)
 {
 	bool avail;
 	int ret = 0;
@@ -437,7 +424,7 @@ static void qcom_scm_set_download_mode(bool enable)
 }
 
 /**
- * qcom_scm_pas_init_image() - Initialize peripheral authentication service
+ * qcom_scm_pas_init_metadata() - Initialize peripheral authentication service
  *			       state machine for a given peripheral, using the
  *			       metadata
  * @peripheral: peripheral id
@@ -448,7 +435,7 @@ static void qcom_scm_set_download_mode(bool enable)
  *
  * Returns 0 on success.
  */
-int qcom_scm_pas_init_image(u32 peripheral, const void *metadata, size_t size)
+int qcom_scm_pas_init_metadata(u32 peripheral, const void *metadata, size_t size)
 {
 	dma_addr_t mdata_phys;
 	void *mdata_buf;
@@ -490,7 +477,7 @@ free_metadata:
 
 	return ret ? : res.result[0];
 }
-EXPORT_SYMBOL(qcom_scm_pas_init_image);
+EXPORT_SYMBOL(qcom_scm_pas_init_metadata);
 
 /**
  * qcom_scm_pas_mem_setup() - Prepare the memory related to a given peripheral
@@ -1594,7 +1581,7 @@ static int qcom_scm_probe(struct platform_device *pdev)
 	 * disabled below by a clean shutdown/reboot.
 	 */
 	if (download_mode)
-		qcom_scm_set_download_mode(true);
+		shima_set_download_mode(true);
 
 	return 0;
 }
@@ -1602,7 +1589,7 @@ static int qcom_scm_probe(struct platform_device *pdev)
 static void qcom_scm_shutdown(struct platform_device *pdev)
 {
 	/* Clean shutdown, disable download mode to allow normal restart */
-	qcom_scm_set_download_mode(false);
+		shima_set_download_mode(false);
 }
 
 static const struct of_device_id qcom_scm_dt_match[] = {

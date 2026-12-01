@@ -1,2 +1,3 @@
 ccflags-y += -I$(src)/include
+NOSTDINC_FLAGS += -I$(src)/include
 obj-m += qpnp-power-on.o qcom-reboot-reason.o
