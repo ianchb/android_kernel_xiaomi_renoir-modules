@@ -1,0 +1,9 @@
+Renoir EUD extcon provider
+==========================
+
+This external module provides the Qualcomm EUD extcon referenced by the
+Renoir USB controller DT. The DWC3 MSM platform glue requires this provider
+to resolve its extcon phandle before it can bind the USB controller.
+
+The source follows the SM8550 5.15 EUD driver and is built as a vendor module
+against the certified Renoir kernel KMI.
