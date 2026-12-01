@@ -1,5 +1,9 @@
 # We can build either as part of a standalone Kernel build or as
 # an external module.  Determine which mechanism is being used
+ifeq ($(RENOIR_GKI),y)
+MODNAME := tfa98xx
+endif
+
 ifeq ($(MODNAME),)
 	KERNEL_BUILD := 1
 else

@@ -1,3 +1,4 @@
 # SPDX-License-Identifier: GPL-2.0-only
 obj-m += phy-msm-snps-hs.o phy-generic.o
 ccflags-y += -DCONFIG_NOP_USB_XCEIV_MODULE=1
+ccflags-y += -I$(srctree)

@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Use net/wireless from the same ACK revision as the certified Image.
+ifeq ($(RENOIR_GKI),y)
+CONFIG_CFG80211 := m
+CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS := y
+endif
 include $(src)/Makefile
 ccflags-y += -DCONFIG_CFG80211_MODULE=1 -DCONFIG_CFG80211_REQUIRE_SIGNED_REGDB=1
 ccflags-y += -DCONFIG_CFG80211_USE_KERNEL_REGDB_KEYS=1

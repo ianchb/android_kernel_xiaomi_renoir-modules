@@ -1,5 +1,23 @@
 # We can build either as part of a standalone Kernel build or as
 # an external module.  Determine which mechanism is being used
+ifeq ($(RENOIR_GKI),y)
+MODNAME := wlan
+WLAN_ROOT := $(src)
+WLAN_PROFILE := qca6490
+WLAN_CTRL_NAME := wlan
+BOARD_PLATFORM := shima
+CONFIG_ARCH_SHIMA := y
+CONFIG_QCA_CLD_WLAN := m
+CONFIG_CNSS_OUT_OF_TREE := y
+CONFIG_CNSS2_MODULE := y
+CONFIG_CNSS_GENL_MODULE := y
+CONFIG_CNSS_UTILS_MODULE := y
+CONFIG_WCNSS_MEM_PRE_ALLOC := m
+CONFIG_BUS_AUTO_SUSPEND := y
+ccflags-y += -DCONFIG_CFG80211_MODULE=1 -DCONFIG_CNSS2_MODULE=1 -DCONFIG_CNSS_UTILS_MODULE=1
+ccflags-y += -DCONFIG_CNSS_GENL_MODULE=1 -DCONFIG_WCNSS_MEM_PRE_ALLOC_MODULE=1
+endif
+
 ifeq ($(MODNAME),)
 	KERNEL_BUILD := y
 else

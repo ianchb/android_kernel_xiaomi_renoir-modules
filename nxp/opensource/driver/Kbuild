@@ -1,5 +1,9 @@
 #Makefile for qti nfc drivers
 
+ifeq ($(RENOIR_GKI),y)
+NFC_ROOT := $(src)
+ccflags-y += -DCONFIG_IPC_LOGGING=1
+endif
 include $(NFC_ROOT)/config/gki_nfc.conf
 
 LINUXINCLUDE    += -I$(NFC_ROOT)/include/uapi/linux/nfc

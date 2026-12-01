@@ -9,4 +9,7 @@ subdir-ccflags-y += -DCONFIG_QCOM_RPROC_COMMON_MODULE=1
 subdir-ccflags-y += -DCONFIG_RNDIS_IPA_MODULE=1 -DCONFIG_IPA_CLIENTS_MANAGER_MODULE=1
 subdir-ccflags-y += -I$(ipa_top)/gsi -I$(ipa_top)/gsi/gsihal
 subdir-ccflags-y += -I$(ipa_top)/ipa -I$(ipa_top)/ipa/ipa_v3 -I$(ipa_top)/ipa/ipa_v3/ipahal
-obj-m += ipa_fmwk.o drivers/platform/msm/gsi/ drivers/platform/msm/ipa/
+obj-m += ipa_fmwk.o
+ifneq ($(RENOIR_GKI),y)
+obj-m += drivers/platform/msm/gsi/ drivers/platform/msm/ipa/
+endif

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ifeq ($(RENOIR_GKI),y)
+VENDOR_ROOT := $(RENOIR_MODULES)
+SPS_INCLUDE := $(RENOIR_QTI_INCLUDE)
+QTI_INCLUDE := $(RENOIR_QTI_INCLUDE)
+include $(src)/Kbuild.renoir
+endif

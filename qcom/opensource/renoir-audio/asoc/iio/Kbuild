@@ -1,3 +1,7 @@
+ifeq ($(RENOIR_GKI),y)
+MODNAME := us_prox_iio
+endif
+
 ifeq ($(MODNAME),)
     KERNEL_BUILD := 1
     else

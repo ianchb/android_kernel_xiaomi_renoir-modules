@@ -1,3 +1,13 @@
+ifeq ($(RENOIR_GKI),y)
+BT_ROOT := $(src)
+CONFIG_MSM_BT_POWER := m
+CONFIG_BTFM_SLIM := m
+export BT_ROOT CONFIG_MSM_BT_POWER CONFIG_BTFM_SLIM
+subdir-ccflags-y += -I$(RENOIR_MODULES)/wlan/platform/inc
+subdir-ccflags-y += -I$(RENOIR_MODULES)/wlan/platform/cnss_utils
+subdir-ccflags-y += -DCONFIG_QCOM_COMMAND_DB_MODULE=1
+endif
+
 ifeq ($(CONFIG_MSM_BT_POWER),m)
 KBUILD_CPPFLAGS += -DCONFIG_MSM_BT_POWER
 endif

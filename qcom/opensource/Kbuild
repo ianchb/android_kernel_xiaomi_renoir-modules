@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+ifeq ($(RENOIR_GKI),y)
+RENOIR_VENDOR_INCLUDE := $(src)/include
+RENOIR_CLK_INCLUDE := $(src)/renoir-clk/include
+RENOIR_REGULATOR_INCLUDE := $(src)/renoir-regulator/include
+RENOIR_SMMU_INCLUDE := $(src)/renoir-smmu/include
+RENOIR_QSEE_INCLUDE := $(src)/renoir-qseecom/include
+RENOIR_MODULES := $(src)
+RENOIR_QRTR_INCLUDE := $(src)/qrtr
+export RENOIR_VENDOR_INCLUDE RENOIR_CLK_INCLUDE RENOIR_REGULATOR_INCLUDE
+export RENOIR_SMMU_INCLUDE RENOIR_QSEE_INCLUDE RENOIR_MODULES
+export RENOIR_QRTR_INCLUDE
+subdir-ccflags-y += -I$(RENOIR_VENDOR_INCLUDE)
+
+# Build the shared providers in one modpost pass so their dependencies are
+# resolved together against the certified GKI symbol versions.
+obj-m += qcom-scm/ renoir-stock-providers/ renoir-minidump/ renoir-dload/
+obj-m += hwid/ renoir-socinfo/ renoir-qfprom-sys/ xiaomi-disp-notifier/
+obj-m += ipc-logging/
+obj-m += renoir-pdc/
+obj-m += renoir-rpmh/
+obj-m += renoir-icc/
+obj-m += renoir-regulator/
+obj-m += renoir-clk/
+obj-m += renoir-gdsc/
+obj-m += renoir-spmi/
+obj-m += ipcc/
+obj-m += renoir-pinctrl/
+obj-m += renoir-geni/
+obj-m += renoir-pm8008/
+obj-m += renoir-smmu/
+obj-m += renoir-ufs/
+obj-m += renoir-power/
+obj-m += renoir-dma-heap/
+obj-m += renoir-ion/
+obj-m += renoir-llcc/
+obj-m += renoir-touch/
+obj-m += renoir-thermal/
+obj-m += qmi-helpers/
+obj-m += pdr/
+obj-m += smp2p/
+obj-m += smp2p-sleepstate/
+obj-m += shima-qmp-mailbox/
+obj-m += qcom-rproc-trace/
+obj-m += qcom-rproc-ssr/
+obj-m += glink/
+obj-m += qrtr/
+obj-m += mdt-loader/
+obj-m += pil-info/
+obj-m += q6v5/
+obj-m += rproc-dump/
+obj-m += rproc-glink/
+obj-m += rproc-sysmon/
+obj-m += shima-pas-scm/
+obj-m += shima-pas-aop/
+obj-m += shima-pas-resources/
+obj-m += shima-pas/
+obj-m += pmic-glink/
+obj-m += power/qti_battery_charger/
+obj-m += renoir-hardware/
+obj-m += renoir-typec/
+obj-m += renoir-haptics/
+obj-m += renoir-rmtfs/
+obj-m += renoir-rq-stats/
+obj-m += renoir-subsystem-loader/
+obj-m += renoir-usb/ renoir-eud/ renoir-dwc3-msm/
+obj-m += renoir-fingerprint/ power/leds-qti-flash/
+obj-m += renoir-vidc/ renoir-cvp/
+obj-m += renoir-audio/ renoir-fastrpc/ renoir-qseecom/
+obj-m += securemsm-kernel/smcinvoke/
+obj-m += renoir-pcie/ renoir-mhi/ renoir-qrtr-mhi/ renoir-slimbus/
+obj-m += datarmnet/core/ renoir-ipa/ renoir-usb-gsi/
+obj-m += dataipa/drivers/platform/msm/
+obj-m += bt-kernel/ graphics-kernel/ camera-kernel/ display-drivers/msm/
+obj-m += wlan/platform/ wlan/qcacld-3.0/
+obj-m += renoir-cfg80211/ renoir-sps/ securemsm-kernel/crypto-qti/
+obj-m += ../../kernel/sched/walt/
+obj-m += ../../nxp/opensource/driver/
+endif

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+CONFIG_SCHED_WALT := m
+include $(src)/Makefile
+ccflags-y += -I$(srctree)/kernel/sched -I$(src) -I$(src)/../../../include -I$(src)/../../../include/linux
+ccflags-y += -DCONFIG_SCHED_WALT_MODULE=1 -DCONFIG_ARM_QCOM_CPUFREQ_HW_MODULE=1

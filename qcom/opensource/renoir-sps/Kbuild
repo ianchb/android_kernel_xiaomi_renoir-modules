@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+CONFIG_SPS := m
+include $(RENOIR_QTI_INCLUDE)/../drivers/soc/qcom/sps/Makefile
+ccflags-y += -DCONFIG_SPS_MODULE=1 -DCONFIG_SPS_SUPPORT_NDP_BAM=1
+ccflags-y += -I$(RENOIR_QTI_INCLUDE)

@@ -1,4 +1,21 @@
 # SPDX-License-Identifier: GPL-2.0-only
+ifeq ($(RENOIR_GKI),y)
+CONFIG_GSI := m
+CONFIG_IPA3 := m
+CONFIG_RMNET_IPA3 := y
+CONFIG_RNDIS_IPA := m
+CONFIG_IPA_CLIENTS_MANAGER := m
+export CONFIG_GSI CONFIG_IPA3 CONFIG_RMNET_IPA3 CONFIG_RNDIS_IPA CONFIG_IPA_CLIENTS_MANAGER
+subdir-ccflags-y += -I$(RENOIR_MODULES)/renoir-ipa/include -I$(RENOIR_MODULES)/renoir-ipa/include/uapi
+subdir-ccflags-y += -I$(RENOIR_SMMU_INCLUDE) -I$(src)/gsi -I$(src)/gsi/gsihal
+subdir-ccflags-y += -I$(src)/ipa -I$(src)/ipa/ipa_v3 -I$(src)/ipa/ipa_v3/ipahal
+subdir-ccflags-y += -DCONFIG_IPA3_MODULE=1 -DCONFIG_GSI_MODULE=1 -DCONFIG_IPA_VENDOR_DLKM=1
+subdir-ccflags-y += -DCONFIG_RMNET_IPA3=1 -DCONFIG_IPA_WDI_UNIFIED_API=1
+subdir-ccflags-y += -DCONFIG_QCOM_MDT_LOADER_MODULE=1 -DCONFIG_QCOM_SHIMA_PAS_MODULE=1
+subdir-ccflags-y += -DCONFIG_QCOM_RPROC_COMMON_MODULE=1
+subdir-ccflags-y += -DCONFIG_RNDIS_IPA_MODULE=1 -DCONFIG_IPA_CLIENTS_MANAGER_MODULE=1
+obj-m += gsi/ ipa/
+else
 DATAIPADRVTOP = $(srctree)/techpack/dataipa/drivers/platform/msm
 
 #MSMs - GKI
@@ -125,3 +142,4 @@ endif
 
 obj-$(CONFIG_GSI) += gsi/
 obj-$(CONFIG_IPA3) += ipa/
+endif # RENOIR_GKI
