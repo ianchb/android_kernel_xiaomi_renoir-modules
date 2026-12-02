@@ -3,6 +3,11 @@
 
 #include <linux/types.h>
 
+/* The platform audio HAL also consumes the compressed stream timestamp ABI. */
+#ifndef __KERNEL__
+#include "compress_timestamp.h"
+#endif
+
 enum voice_lch_mode {
 	VOICE_LCH_START = 1,
 	VOICE_LCH_STOP

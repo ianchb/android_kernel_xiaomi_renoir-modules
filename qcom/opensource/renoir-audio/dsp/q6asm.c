@@ -9858,7 +9858,7 @@ int q6asm_async_write(struct audio_client *ac,
 	else {
 		if (param->flags & SET_TIMESTAMP)
 			lbuf_phys_addr = param->paddr -
-				sizeof(struct renoir_codec_metadata);
+				sizeof(struct snd_codec_metadata);
 		else
 			lbuf_phys_addr = param->paddr;
 	}
@@ -9947,7 +9947,7 @@ int q6asm_async_read(struct audio_client *ac,
 	} else {
 		if (param->flags & COMPRESSED_TIMESTAMP_FLAG)
 			lbuf_phys_addr = param->paddr -
-				 sizeof(struct renoir_codec_metadata);
+				 sizeof(struct snd_codec_metadata);
 		else
 			lbuf_phys_addr = param->paddr;
 		dir = OUT;

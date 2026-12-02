@@ -6,7 +6,8 @@
 #include <sound/compress_params.h>
 #include <sound/compress_offload.h>
 
-#define COMPRESSED_TIMESTAMP_FLAG 0x0001
+#include "compress_timestamp.h"
+
 #define SND_AUDIOCODEC_TRUEHD                ((__u32) 0x00001001)
 #define SND_AUDIOCODEC_DTS_PASS_THROUGH      ((__u32) 0x00001002)
 #define SND_AUDIOCODEC_DTS_LBR               ((__u32) 0x00001003)
@@ -18,13 +19,6 @@
 #define SND_AUDIOCODEC_AC3_PASS_THROUGH      ((__u32) 0x00001009)
 #define SND_AUDIOCODEC_DTS                   ((__u32) 0x0000100A)
 #define SND_AUDIOCODEC_EAC3                  ((__u32) 0x0000100B)
-
-struct renoir_codec_metadata {
-	__u32 length;
-	__u32 offset;
-	__u64 timestamp;
-	__u32 reserved[4];
-};
 
 /* Renoir vendor HAL metadata values, unchanged from the 5.4 UAPI. */
 #define SNDRV_COMPRESS_PATH_DELAY 3
