@@ -6,6 +6,10 @@
 #ifndef __MMM_COLOR_FMT_INFO_H__
 #define __MMM_COLOR_FMT_INFO_H__
 
+#ifndef __KERNEL__
+#include <display/drm/sde_drm.h>
+#endif
+
 /* Width and Height should be multiple of 16 */
 #define INTERLACE_WIDTH_MAX 1920
 #define INTERLACE_HEIGHT_MAX 1920
