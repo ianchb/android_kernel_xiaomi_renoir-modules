@@ -3,9 +3,9 @@
 
 #include <linux/types.h>
 
-/* The platform audio HAL also consumes the compressed stream timestamp ABI. */
+/* The platform audio HAL also consumes the vendor compressed stream ABI. */
 #ifndef __KERNEL__
-#include "compress_timestamp.h"
+#include "renoir-compress.h"
 #endif
 
 enum voice_lch_mode {
