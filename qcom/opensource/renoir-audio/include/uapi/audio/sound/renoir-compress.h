@@ -3,8 +3,7 @@
 #ifndef __RENOIR_COMPRESS_H
 #define __RENOIR_COMPRESS_H
 
-#include <sound/compress_params.h>
-#include <sound/compress_offload.h>
+#include <linux/types.h>
 
 #include "compress_timestamp.h"
 

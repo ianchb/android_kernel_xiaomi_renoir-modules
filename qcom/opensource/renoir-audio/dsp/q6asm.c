@@ -34,6 +34,7 @@
 
 #include <linux/memory.h>
 
+#include <uapi/sound/compress_params.h>
 #include <sound/renoir-compress.h>
 
 #include <dsp/msm_audio_ion.h>
