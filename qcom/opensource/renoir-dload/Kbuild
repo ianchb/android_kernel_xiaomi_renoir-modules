@@ -1,2 +1,3 @@
 # SPDX-License-Identifier: GPL-2.0-only
 obj-m += qcom-dload-mode.o
+ccflags-y += -DCONFIG_QCOM_MINIDUMP_MODULE=1
