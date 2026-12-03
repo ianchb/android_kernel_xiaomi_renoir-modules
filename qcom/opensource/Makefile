@@ -16,6 +16,7 @@ modules:
 	cp -a $(KERNEL_SRC)/net/wireless/. $(vendor_src)/renoir-cfg80211/
 	cp $(qti)/drivers/soc/qcom/sps/*.[ch] $(vendor_src)/renoir-sps/
 	cp -a $(module_root)/kernel $(stage)/
+	cp -a $(module_root)/drivers/. $(stage)/drivers/
 	cp -a $(qti)/kernel/sched/walt/. $(stage)/kernel/sched/walt/
 	ln -s $(qti)/include $(stage)/include
 	ln -s $(KERNEL_SRC)/kernel/sched/sched.h $(stage)/kernel/sched/sched.h
