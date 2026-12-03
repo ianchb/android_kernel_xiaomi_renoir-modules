@@ -1061,6 +1061,18 @@ do { \
 		(p)->val = val; \
 	} while (0)
 
+static size_t _sde_cp_blob_payload_size(const struct sde_cp_node *prop_node,
+				      const struct drm_property_blob *blob)
+{
+	/* Some HALs send the full structure even for the SixZone v1 property. */
+	if (prop_node->feature == SDE_CP_CRTC_DSPP_SIXZONE &&
+	    prop_node->prop_blob_sz == SDE_SIXZONE_V1_SIZE &&
+	    blob->length == sizeof(struct drm_msm_sixzone))
+		return SDE_SIXZONE_V1_SIZE;
+
+	return blob->length;
+}
+
 /* Return blob to ensure reference can be freed when finished with data */
 static struct drm_property_blob *_sde_cp_get_crtc_feature_data(u32 feature,
 					struct sde_crtc *crtc,
@@ -1088,7 +1100,7 @@ static struct drm_property_blob *_sde_cp_get_crtc_feature_data(u32 feature,
 				pstate->prop_val);
 		if (blob) {
 			*feature_enabled = true;
-			hw_cfg->len = blob->length;
+			hw_cfg->len = _sde_cp_blob_payload_size(prop_node, blob);
 			hw_cfg->payload = blob->data;
 		}
 	} else if (property->flags & DRM_MODE_PROP_RANGE) {
@@ -1130,7 +1142,7 @@ static void _sde_cp_get_cached_payload(struct sde_cp_node *prop_node,
 	blob = prop_node->blob_ptr;
 	if (prop_node->prop_flags & DRM_MODE_PROP_BLOB) {
 		if (blob) {
-			hw_cfg->len = blob->length;
+			hw_cfg->len = _sde_cp_blob_payload_size(prop_node, blob);
 			hw_cfg->payload = blob->data;
 			*feature_enabled = true;
 		}
@@ -1258,7 +1270,7 @@ static int _sde_cp_crtc_cache_blob_property(struct drm_crtc *crtc,
 		DRM_ERROR("invalid blob id %lld feature %d\n", val, prop_node->feature);
 		return -EINVAL;
 	}
-	if (blob->length != prop_node->prop_blob_sz) {
+	if (_sde_cp_blob_payload_size(prop_node, blob) != prop_node->prop_blob_sz) {
 		DRM_ERROR("invalid blob len %zd exp %d feature %d\n",
 		    blob->length, prop_node->prop_blob_sz, prop_node->feature);
 		drm_property_blob_put(blob);
