@@ -7,9 +7,8 @@ obj-m += i2c-renoir-geni.o
 i2c-renoir-geni-y := i2c.o
 
 ifeq ($(RENOIR_GENI_UART),1)
-obj-m := serial-renoir-geni.o
-serial-renoir-geni-y := serial.o
+obj-m := msm_geni_serial.o
 else ifeq ($(RENOIR_GKI),y)
-obj-m += serial-renoir-geni.o
-serial-renoir-geni-y := serial.o
+obj-m += msm_geni_serial.o
 endif
+CFLAGS_msm_geni_serial.o := -I$(src)
