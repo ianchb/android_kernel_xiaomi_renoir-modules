@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += sdhci-msm.o cqhci.o
+cqhci-y := cqhci-core.o
+cqhci-$(CONFIG_MMC_CRYPTO) += cqhci-crypto.o
+ccflags-y += -I$(srctree)/drivers/mmc/host -I$(srctree)/drivers/mmc/core

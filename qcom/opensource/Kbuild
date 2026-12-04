@@ -34,6 +34,7 @@ obj-m += renoir-geni/
 obj-m += renoir-pm8008/
 obj-m += renoir-smmu/
 obj-m += renoir-ufs/
+obj-m += renoir-sdhci/
 obj-m += renoir-power/
 obj-m += renoir-dma-heap/
 obj-m += renoir-ion/
