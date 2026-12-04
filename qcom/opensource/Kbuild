@@ -68,6 +68,7 @@ obj-m += renoir-rq-stats/
 obj-m += ../../drivers/misc/ntsync/
 obj-m += renoir-subsystem-loader/
 obj-m += renoir-usb/ renoir-eud/ renoir-dwc3-msm/
+obj-m += renoir-ir/
 obj-m += renoir-fingerprint/ power/leds-qti-flash/
 obj-m += renoir-vidc/ renoir-cvp/
 obj-m += renoir-audio/ renoir-fastrpc/ renoir-qseecom/
