@@ -1882,7 +1882,7 @@ static int goodix_ts_suspend(struct goodix_ts_core *core_data)
 	if (atomic_read(&core_data->suspended))
 		return 0;
 
-	ts_info("Suspend start");
+	pr_debug("[GTP] Suspend start\n");
 
 	/*
 	 * notify suspend event, inform the esd protector
@@ -1944,7 +1944,7 @@ static int goodix_ts_suspend(struct goodix_ts_core *core_data)
 
 out:
 	goodix_ts_release_connects(core_data);
-	ts_info("Suspend end");
+	pr_debug("[GTP] Suspend end\n");
 	return 0;
 }
 
@@ -1961,7 +1961,7 @@ static int goodix_ts_resume(struct goodix_ts_core *core_data)
 	if (!atomic_read(&core_data->suspended))
 		return 0;
 
-	ts_info("Resume start");
+	pr_debug("[GTP] Resume start\n");
 #ifdef CONFIG_FACTORY_BUILD
 	goodix_ts_power_on(core_data);
 #endif
@@ -2016,10 +2016,9 @@ static int goodix_ts_resume(struct goodix_ts_core *core_data)
 	 * notify resume event, inform the esd protector
 	 * and charger detector to turn on the work
 	 */
-	ts_info("try notify resume");
 	goodix_ts_blocking_notify(NOTIFY_RESUME, NULL);
 out:
-	ts_info("Resume end");
+	pr_debug("[GTP] Resume end\n");
 	return 0;
 }
 
@@ -2053,14 +2052,12 @@ int goodix_drm_state_chg_callback(struct notifier_block *self,
 
 	if (fb_event && fb_event->data && core_data) {
 		blank = *(int *)(fb_event->data);
-		ts_info("notifier tp event:%d, code:%d.", event, blank);
+		pr_debug("[GTP] Display event:%lu, blank:%d\n", event, blank);
 		flush_workqueue(core_data->event_wq);
 		if (event == MI_DISP_DPMS_EARLY_EVENT && (blank == MI_DISP_DPMS_POWERDOWN ||
 			blank == MI_DISP_DPMS_LP1 || blank == MI_DISP_DPMS_LP2)) {
-			ts_info("touchpanel suspend by %s", blank == MI_DISP_DPMS_POWERDOWN ? "blank" : "doze");
 			queue_work(core_data->event_wq, &core_data->suspend_work);
 		} else if (event == MI_DISP_DPMS_EVENT && blank == MI_DISP_DPMS_ON) {
-			ts_info("touchpanel resume");
 			queue_work(core_data->event_wq, &core_data->resume_work);
 		}
 	}

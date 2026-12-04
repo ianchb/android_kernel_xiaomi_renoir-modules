@@ -1518,13 +1518,13 @@ static int drm_notifier_callback(struct notifier_block *self,
 	struct mi_disp_notifier *evdata = data;
 	int blank;
 
-	if (check_fps(event, evdata->data))
-	return 0;
-
 	if (!ts_data || !evdata || !evdata->data) {
 		FTS_ERROR("evdata is null");
 		goto exit;
 	}
+
+	if (event == CHANGE_FPS && check_fps(event, evdata->data))
+		return 0;
 
 	if (evdata->disp_id != MI_DISPLAY_PRIMARY) {
 		FTS_INFO("not primary display\n");
@@ -1532,19 +1532,15 @@ static int drm_notifier_callback(struct notifier_block *self,
 	}
 
 	blank = *(int *)(evdata->data);
-	FTS_INFO("notifier tp event:%d, code:%d\n", event, blank);
+	dev_dbg(ts_data->dev, "display event:%lu, blank:%d\n", event, blank);
 
 	if (event == MI_DISP_DPMS_EVENT && blank == MI_DISP_DPMS_ON) {
-		FTS_INFO("FB_BLANK_UNBLANK!\n");
 		queue_work(fts_data->ts_workqueue, &fts_data->resume_work);
 
 	} else if (event == MI_DISP_DPMS_EARLY_EVENT &&
 			(blank == MI_DISP_DPMS_POWERDOWN ||
 			 blank == MI_DISP_DPMS_LP1 ||
 			 blank == MI_DISP_DPMS_LP2)) {
-		FTS_INFO("FB_BLANK %s\n",
-				blank == MI_DISP_DPMS_POWERDOWN ? "POWER DOWN" : "LP");
-
 		cancel_work_sync(&fts_data->resume_work);
 		fts_ts_suspend(ts_data->dev);
 	}
@@ -2401,11 +2397,8 @@ static int fts_ts_suspend(struct device *dev)
 	struct fts_ts_data *ts_data = fts_data;
 	char cmd = HT_AFE_STOP;;
 
-	TOUCH_UTC_ERROR("%s:---enter---\n", __func__);
-	if (ts_data->suspended) {
-		FTS_INFO("Already in suspend state");
+	if (ts_data->suspended)
 		return 0;
-	}
 
 	if (ts_data->fw_loading) {
 		FTS_INFO("fw upgrade in process, can't suspend");
@@ -2459,7 +2452,6 @@ static int fts_ts_suspend(struct device *dev)
 
 	fts_release_all_finger();
 	ts_data->suspended = true;
-	TOUCH_UTC_ERROR("%s:---exit---\n", __func__);
 	return 0;
 }
 
@@ -2469,11 +2461,8 @@ static int fts_ts_resume(struct device *dev)
 	char cmd = HT_AFE_START;
 	int ret = 0;
 
-	TOUCH_UTC_ERROR("%s:---enter---\n", __func__);
-	if (!ts_data->suspended) {
-		FTS_DEBUG("Already in awake state");
+	if (!ts_data->suspended)
 		return 0;
-	}
 
 	fts_release_all_finger();
 
@@ -2515,7 +2504,6 @@ static int fts_ts_resume(struct device *dev)
 
 	ts_data->poweroff_on_sleep = false;
 	ts_data->suspended = false;
-	TOUCH_UTC_ERROR("%s:---exit---\n", __func__);
 	return 0;
 }
 
