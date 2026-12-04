@@ -23,6 +23,7 @@ obj-m += ipc-logging/
 obj-m += renoir-pdc/
 obj-m += renoir-rpmh/
 obj-m += renoir-icc/
+obj-m += renoir-perf/
 obj-m += renoir-regulator/
 obj-m += renoir-clk/
 obj-m += renoir-gdsc/
