@@ -1,2 +1,3 @@
 # SPDX-License-Identifier: GPL-2.0-only
 obj-m += msm_performance.o
+obj-m += renoir-ddr-boost.o
