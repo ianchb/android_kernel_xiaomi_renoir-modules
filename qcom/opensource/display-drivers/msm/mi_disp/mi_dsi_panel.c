@@ -4707,6 +4707,26 @@ int mi_dsi_panel_set_disp_param(struct dsi_panel *panel, struct disp_feature_ctl
 		}
 		break;
 	case DISP_FEATURE_HBM:
+#ifndef DISPLAY_FACTORY_BUILD
+		if (mi_is_k9_panel(panel)) {
+			if (ctl->feature_val != FEATURE_ON && ctl->feature_val != FEATURE_OFF) {
+				rc = -EINVAL;
+				break;
+			}
+			if (!dsi_panel_initialized(panel) || panel->power_mode != SDE_MODE_DPMS_ON ||
+			    panel->doze_mode_requested != DSI_DOZE_MODE_NOLP ||
+			    is_hbm_fod_on(panel) || mi_cfg->in_fod_calibration ||
+			    (ctl->feature_val == FEATURE_ON && !mi_cfg->last_bl_level)) {
+				rc = -EBUSY;
+				break;
+			}
+			rc = dsi_panel_set_k9_hbm_locked(panel, ctl->feature_val == FEATURE_ON);
+			if (!rc && ctl->feature_val == FEATURE_OFF &&
+			    mi_cfg->dimming_state == STATE_DIM_RESTORE)
+				rc = dsi_panel_set_backlight(panel, mi_cfg->last_bl_level);
+			break;
+		}
+#endif
 		mi_cfg->feature_val[DISP_FEATURE_HBM] = ctl->feature_val;
 #ifdef DISPLAY_FACTORY_BUILD
 		if (ctl->feature_val == FEATURE_ON) {

@@ -241,10 +241,14 @@ static int sde_backlight_cooling_cb(struct notifier_block *nb,
 {
 	struct sde_connector *c_conn;
 	struct backlight_device *bd = (struct backlight_device *)data;
+	struct dsi_display *display;
 
 	c_conn = bl_get_data(bd);
+	display = c_conn->display;
 	SDE_DEBUG("bl: thermal max brightness cap:%lu\n", val);
 	c_conn->thermal_max_brightness = val;
+	WRITE_ONCE(display->panel->mi_cfg.hdr_hbm_thermal_limited,
+		   val < display->panel->bl_config.brightness_max_level);
 
 	sde_backlight_device_update_status(bd);
 	return 0;

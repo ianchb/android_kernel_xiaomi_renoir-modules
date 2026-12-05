@@ -448,6 +448,39 @@ static ssize_t panel_manufacturer_info_show(struct device *device,
 
 
 static DEVICE_ATTR_RW(disp_param);
+
+static ssize_t hdr_hbm_show(struct device *device,
+			    struct device_attribute *attr, char *buf)
+{
+	struct disp_display *dd_ptr = to_disp_display(device);
+	struct dsi_display *display = dd_ptr->display;
+
+	if (dd_ptr->intf_type != MI_INTF_DSI || !display || !display->panel)
+		return -EOPNOTSUPP;
+
+	return sysfs_emit(buf, "%u\n", READ_ONCE(display->panel->mi_cfg.hdr_hbm_active));
+}
+
+static ssize_t hdr_hbm_store(struct device *device,
+			     struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct disp_display *dd_ptr = to_disp_display(device);
+	struct dsi_display *display = dd_ptr->display;
+	bool enable;
+	int rc;
+
+	if (dd_ptr->intf_type != MI_INTF_DSI || !display || !display->panel)
+		return -EOPNOTSUPP;
+
+	rc = kstrtobool(buf, &enable);
+	if (!rc)
+		rc = dsi_panel_set_k9_hdr_hbm(display->panel, enable);
+	if (rc)
+		return rc;
+	return count;
+}
+static DEVICE_ATTR_RW(hdr_hbm);
+
 static DEVICE_ATTR_RW(dsi_phy_rw);
 static DEVICE_ATTR_RW(dsi_porch_rw);
 static DEVICE_ATTR_RW(pps_rw);
@@ -466,6 +499,7 @@ static DEVICE_ATTR_RO(panel_manufacturer_info);
 
 static struct attribute *disp_feature_attrs[] = {
 	&dev_attr_disp_param.attr,
+	&dev_attr_hdr_hbm.attr,
 	&dev_attr_dsi_phy_rw.attr,
 	&dev_attr_dsi_porch_rw.attr,
 	&dev_attr_pps_rw.attr,

@@ -741,6 +741,131 @@ error:
 	return rc;
 }
 
+int dsi_panel_set_k9_hbm_locked(struct dsi_panel *panel, bool enable)
+{
+	struct mi_dsi_panel_cfg *mi_cfg = &panel->mi_cfg;
+	enum dsi_cmd_set_type type = enable ? DSI_CMD_SET_MI_HBM_ON : DSI_CMD_SET_MI_HBM_OFF;
+	int value = enable ? FEATURE_ON : FEATURE_OFF;
+	int rc;
+
+	lockdep_assert_held(&panel->panel_lock);
+
+	if (mi_cfg->feature_val[DISP_FEATURE_HBM] == value)
+		return 0;
+
+	if (!panel->cur_mode || !panel->cur_mode->priv_info ||
+	    !panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_MI_HBM_ON].count ||
+	    !panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_MI_HBM_OFF].count)
+		return -EOPNOTSUPP;
+
+	rc = dsi_panel_tx_cmd_set(panel, type);
+	if (rc)
+		return rc;
+
+	mi_cfg->feature_val[DISP_FEATURE_HBM] = value;
+	mi_cfg->dimming_state = enable ? STATE_DIM_BLOCK : STATE_DIM_RESTORE;
+	if (!enable)
+		mi_cfg->hdr_hbm_active = false;
+	mi_disp_feature_event_notify_by_type(mi_get_disp_id(panel->type),
+			MI_DISP_EVENT_HBM, sizeof(value), value);
+	return 0;
+}
+
+/* Automatic HDR HBM only takes effect near the top of the normal range. */
+static bool dsi_panel_k9_hdr_hbm_brightness(struct dsi_panel *panel, u32 level)
+{
+	return !READ_ONCE(panel->mi_cfg.hdr_hbm_thermal_limited) &&
+	       level >= DIV_ROUND_UP(panel->bl_config.bl_max_level * 4, 5);
+}
+
+static int dsi_panel_stop_k9_hdr_hbm_locked(struct dsi_panel *panel)
+{
+	struct mi_dsi_panel_cfg *mi_cfg = &panel->mi_cfg;
+	int rc;
+
+	if (!mi_cfg->hdr_hbm_active)
+		return 0;
+
+	if (is_hbm_fod_on(panel) || mi_cfg->in_fod_calibration) {
+		mod_delayed_work(system_wq, &mi_cfg->hdr_hbm_timeout, HZ);
+		return 0;
+	}
+
+	rc = dsi_panel_set_k9_hbm_locked(panel, false);
+	if (!rc)
+		rc = dsi_panel_set_backlight(panel, mi_cfg->last_bl_level);
+	else
+		mod_delayed_work(system_wq, &mi_cfg->hdr_hbm_timeout, HZ);
+	return rc;
+}
+
+static void dsi_panel_k9_hdr_hbm_timeout(struct work_struct *work)
+{
+	struct mi_dsi_panel_cfg *mi_cfg = container_of(to_delayed_work(work),
+			struct mi_dsi_panel_cfg, hdr_hbm_timeout);
+	struct dsi_panel *panel = mi_cfg->dsi_panel;
+	unsigned long now;
+	int rc = 0;
+
+	mutex_lock(&panel->panel_lock);
+	now = jiffies;
+	if (panel->panel_initialized && mi_cfg->hdr_hbm_active) {
+		if (time_before(now, mi_cfg->hdr_hbm_expires)) {
+			mod_delayed_work(system_wq, &mi_cfg->hdr_hbm_timeout,
+					 mi_cfg->hdr_hbm_expires - now);
+			goto unlock;
+		}
+		if (time_after_eq(now, mi_cfg->hdr_hbm_deadline))
+			mi_cfg->hdr_hbm_cooldown = now + 600 * HZ;
+		rc = dsi_panel_stop_k9_hdr_hbm_locked(panel);
+	}
+unlock:
+	mutex_unlock(&panel->panel_lock);
+
+	if (rc)
+		DSI_ERR("failed to turn off HDR HBM: %d\n", rc);
+}
+
+int dsi_panel_set_k9_hdr_hbm(struct dsi_panel *panel, bool enable)
+{
+	struct mi_dsi_panel_cfg *mi_cfg = &panel->mi_cfg;
+	unsigned long now;
+	int rc = 0;
+
+	mutex_lock(&panel->panel_lock);
+	now = jiffies;
+	if (!mi_is_k9_panel(panel)) {
+		rc = -EOPNOTSUPP;
+	} else if (!enable) {
+		cancel_delayed_work(&mi_cfg->hdr_hbm_timeout);
+		rc = dsi_panel_stop_k9_hdr_hbm_locked(panel);
+	} else if (mi_cfg->hdr_hbm_active && time_after_eq(now, mi_cfg->hdr_hbm_deadline)) {
+		mi_cfg->hdr_hbm_cooldown = now + 600 * HZ;
+		rc = dsi_panel_stop_k9_hdr_hbm_locked(panel);
+	} else if (panel->panel_initialized && panel->power_mode == SDE_MODE_DPMS_ON &&
+		   panel->doze_mode_requested == DSI_DOZE_MODE_NOLP &&
+		   dsi_panel_k9_hdr_hbm_brightness(panel, mi_cfg->last_bl_level) &&
+		   !is_hbm_fod_on(panel) && !mi_cfg->in_fod_calibration &&
+		   (!mi_cfg->hdr_hbm_cooldown || time_after_eq(now, mi_cfg->hdr_hbm_cooldown))) {
+		if (!mi_cfg->hdr_hbm_active &&
+		    mi_cfg->feature_val[DISP_FEATURE_HBM] == FEATURE_OFF) {
+			rc = dsi_panel_set_k9_hbm_locked(panel, true);
+			if (!rc) {
+				mi_cfg->hdr_hbm_active = true;
+				mi_cfg->hdr_hbm_deadline = now + 1800 * HZ;
+			}
+		}
+		if (mi_cfg->hdr_hbm_active) {
+			unsigned long delay = min(mi_cfg->hdr_hbm_deadline - now, 5UL * HZ);
+
+			mi_cfg->hdr_hbm_expires = now + delay;
+			mod_delayed_work(system_wq, &mi_cfg->hdr_hbm_timeout, delay);
+		}
+	}
+	mutex_unlock(&panel->panel_lock);
+	return rc;
+}
+
 static int dsi_panel_update_doze(struct dsi_panel *panel)
 {
 	enum dsi_cmd_set_type type;
@@ -768,6 +893,12 @@ static int dsi_panel_update_doze(struct dsi_panel *panel)
 		return -EINVAL;
 	}
 
+	if (panel->doze_mode_requested != DSI_DOZE_MODE_NOLP) {
+		rc = dsi_panel_set_k9_hbm_locked(panel, false);
+		if (rc)
+			return rc;
+	}
+
 	rc = dsi_panel_tx_cmd_set(panel, type);
 	if (!rc)
 		panel->doze_mode_active = panel->doze_mode_requested;
@@ -793,6 +924,20 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 
 	if (panel->host_config.ext_bridge_mode)
 		return 0;
+
+	/* Preserve the SDR level while HDR owns HBM, unless brightness is clamped. */
+	if (mi_is_k9_panel(panel) &&
+	    panel->mi_cfg.feature_val[DISP_FEATURE_HBM] == FEATURE_ON &&
+	    !is_hbm_fod_on(panel) && !panel->mi_cfg.in_fod_calibration) {
+		if (panel->mi_cfg.hdr_hbm_active &&
+		    dsi_panel_k9_hdr_hbm_brightness(panel, bl_lvl)) {
+			mi_dsi_panel_update_last_bl_level(panel, bl_lvl);
+			return 0;
+		}
+		rc = dsi_panel_set_k9_hbm_locked(panel, false);
+		if (rc)
+			return rc;
+	}
 
 	if (is_backlight_set_skip(panel, bl_lvl)) {
 		mi_dsi_panel_update_last_bl_level(panel, bl_lvl);
@@ -4243,6 +4388,7 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 	mutex_init(&panel->panel_lock);
 
 	mi_dsi_panel_init(panel);
+	INIT_DELAYED_WORK(&panel->mi_cfg.hdr_hbm_timeout, dsi_panel_k9_hdr_hbm_timeout);
 
 	return panel;
 error:
@@ -4252,6 +4398,7 @@ error:
 
 void dsi_panel_put(struct dsi_panel *panel)
 {
+	cancel_delayed_work_sync(&panel->mi_cfg.hdr_hbm_timeout);
 	drm_panel_remove(&panel->drm_panel);
 
 	/* free resources allocated for ESD check */
@@ -5649,6 +5796,7 @@ int dsi_panel_disable(struct dsi_panel *panel)
 	panel->doze_mode_requested = DSI_DOZE_MODE_NOLP;
 
 	mi_cfg->feature_val[DISP_FEATURE_HBM] = FEATURE_OFF;
+	mi_cfg->hdr_hbm_active = false;
 	mi_cfg->feature_val[DISP_FEATURE_HBM_FOD] = FEATURE_OFF;
 	mi_cfg->feature_val[DISP_FEATURE_LOCAL_HBM] = LOCAL_HBM_OFF_TO_NORMAL;
 	mi_cfg->feature_val[DISP_FEATURE_FLAT_MODE] = FEATURE_OFF;

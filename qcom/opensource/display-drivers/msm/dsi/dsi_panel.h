@@ -387,6 +387,9 @@ int dsi_panel_post_unprepare(struct dsi_panel *panel);
 
 int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl);
 
+int dsi_panel_set_k9_hbm_locked(struct dsi_panel *panel, bool enable);
+int dsi_panel_set_k9_hdr_hbm(struct dsi_panel *panel, bool enable);
+
 int dsi_panel_update_pps(struct dsi_panel *panel);
 
 int dsi_panel_send_qsync_on_dcs(struct dsi_panel *panel,

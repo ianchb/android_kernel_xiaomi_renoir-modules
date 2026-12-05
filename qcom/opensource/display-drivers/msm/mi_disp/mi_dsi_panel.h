@@ -128,6 +128,12 @@ struct gamma_cfg {
 
 struct mi_dsi_panel_cfg {
 	struct dsi_panel *dsi_panel;
+	struct delayed_work hdr_hbm_timeout;
+	unsigned long hdr_hbm_deadline;
+	unsigned long hdr_hbm_expires;
+	unsigned long hdr_hbm_cooldown;
+	bool hdr_hbm_active;
+	bool hdr_hbm_thermal_limited;
 
 	/* xiaomi panel id */
 	u64 mi_panel_id;
