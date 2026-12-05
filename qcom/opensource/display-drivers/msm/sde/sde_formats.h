@@ -122,6 +122,10 @@ uint32_t sde_format_get_framebuffer_size(
  */
 bool sde_format_is_tp10_ubwc(const struct sde_format *fmt);
 
+/* Test membership in an optional, zero-terminated format list. */
+bool sde_format_in_list(const struct sde_format *sde_fmt,
+	const struct sde_format_extended *fmt_list);
+
 /**
  * sde_format_validate_fmt - validates if the format "sde_fmt" is within
  *	the list "fmt_list"

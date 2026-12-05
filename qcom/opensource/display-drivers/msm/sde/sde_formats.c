@@ -1318,38 +1318,42 @@ uint32_t sde_populate_formats(
 	return i;
 }
 
-int sde_format_validate_fmt(struct msm_kms *kms,
-	const struct sde_format *sde_fmt,
+bool sde_format_in_list(const struct sde_format *sde_fmt,
 	const struct sde_format_extended *fmt_list)
 {
 	const struct sde_format *fmt_tmp;
-	bool valid_format = false;
-	int ret = 0;
 
-	if (!sde_fmt || !fmt_list) {
-		SDE_ERROR("invalid fmt:%d list:%d\n",
-			!sde_fmt, !fmt_list);
-		ret = -EINVAL;
-		goto exit;
-	}
+	if (!sde_fmt || !fmt_list)
+		return false;
 
 	while (fmt_list->fourcc_format) {
 		fmt_tmp = sde_get_sde_format_ext(fmt_list->fourcc_format,
 					fmt_list->modifier);
 		if (fmt_tmp
 		  && (fmt_tmp->base.pixel_format == sde_fmt->base.pixel_format)
-		  && (fmt_tmp->fetch_mode == sde_fmt->fetch_mode)) {
-			valid_format = true;
-			break;
-		}
+		  && (fmt_tmp->fetch_mode == sde_fmt->fetch_mode))
+			return true;
 		++fmt_list;
 	}
 
-	if (!valid_format) {
+	return false;
+}
+
+int sde_format_validate_fmt(struct msm_kms *kms,
+	const struct sde_format *sde_fmt,
+	const struct sde_format_extended *fmt_list)
+{
+	if (!sde_fmt || !fmt_list) {
+		SDE_ERROR("invalid fmt:%d list:%d\n",
+			!sde_fmt, !fmt_list);
+		return -EINVAL;
+	}
+
+	if (!sde_format_in_list(sde_fmt, fmt_list)) {
 		SDE_ERROR("fmt:%d mode:%d not found within the list!\n",
 			sde_fmt->base.pixel_format, sde_fmt->fetch_mode);
-		ret = -EINVAL;
+		return -EINVAL;
 	}
-exit:
-	return ret;
+
+	return 0;
 }

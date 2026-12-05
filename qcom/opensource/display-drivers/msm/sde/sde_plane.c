@@ -32,7 +32,6 @@
 #include "sde_fence.h"
 #include "sde_formats.h"
 #include "sde_hw_sspp.h"
-#include "sde_hw_catalog_format.h"
 #include "sde_trace.h"
 #include "sde_crtc.h"
 #include "sde_vbif.h"
@@ -278,7 +277,8 @@ static void _sde_plane_set_qos_lut(struct drm_plane *plane,
 		fmt = sde_get_sde_format_ext(fb->format->format, fb->modifier);
 	        inline_rot = (pstate->rotation & DRM_MODE_ROTATE_90);
 
-		if (inline_rot && SDE_IS_IN_ROT_RESTRICTED_FMT(psde->catalog, fmt))
+		if (inline_rot &&
+		    sde_format_in_list(fmt, psde->catalog->inline_rot_restricted_formats))
 			lut_index = SDE_QOS_LUT_USAGE_INLINE_RESTRICTED_FMTS;
 		else if (inline_rot)
 			lut_index = SDE_QOS_LUT_USAGE_INLINE;
